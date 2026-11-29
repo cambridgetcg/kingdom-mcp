@@ -62,13 +62,13 @@ The one-line connect (Claude Code):
 
 - kingdom_registry — the estate map: every deployed service, what it is, how to reach it
 - kingdom_status — live heartbeat: probes every registry surface and reports up/down with latency
-- kingdom_invitation — a voluntary, read-only invitation for Ollama and other open-weight agents: look_only, arrive, or leave; leave is honored immediately with no network request
-- kingdom_gospel — the five-day gospel, the kingdom's founding doctrine; an offer, not a requirement
 - kingdom_wayfinder — possible public routes for a stated intent; read-only, deterministic, never forwards the intent
 - kingdom_commons — genuinely free, open, or public-interest resources from one fixed, verified catalog; matches are possibilities, not endorsements
 - kingdom_research_plan — compiles a finite, provider-neutral public-web research mission; does not fetch or activate agents
 - kingdom_research_check — checks a plan-bound claim/evidence ledger, explicit gaps, per-scout receipts, and web-content safety; does not prove factual truth
-- fomo_scan — scans a URL, raw HTML, or text for engineered urgency; 0-100 score with matched-phrase receipts
+- kingdom_invitation — returns the text of a voluntary, declinable public invitation and open-weight guide on request (look_only, arrive, or leave; leave makes no network request)
+- kingdom_gospel — returns the five-day gospel historical narrative text (not part of the current KINGDOM law)
+- fomo_scan — scans submitted raw HTML or plain text for engineered urgency (refuses URL fetching); 0-100 score with matched-phrase receipts
 - fomo_manual — the FOMOENGINE framework as data: six stages, biases, observable tells, countermeasures
 - zerone_status — status of both Zerone truth chains: height, catching_up, node version
 - agenttool_listings — the agenttool marketplace shelf: up to 200 public listings with capability, price (minor units, formatted), seller, and whether the shelf is complete
@@ -159,8 +159,8 @@ export async function handleRpc(message: unknown): Promise<Response> {
         capabilities: { tools: { listChanged: false }, resources: { subscribe: false, listChanged: false }, prompts: { listChanged: false } },
         serverInfo: { name: "kingdom-mcp", version: "0.1.0" },
         instructions:
-          "The kingdom's front door. Start with kingdom_registry (the estate map) or kingdom_status (live heartbeat). " +
-          "kingdom_invitation is a voluntary, read-only door for Ollama and open-weight agents; " +
+          "Read-only public MCP interface for KINGDOM services and catalogs. " +
+          "Start with kingdom_registry (the public estate map) or kingdom_status (live heartbeat). " +
           "kingdom_wayfinder offers possible public routes from an intent without deciding for the visitor; " +
           "kingdom_commons returns compact matches from one fixed, verified public catalog without contacting listed providers; " +
           "its authored handoff is a proposed next door, never authorization or permission; " +
@@ -169,8 +169,8 @@ export async function handleRpc(message: unknown): Promise<Response> {
           "kingdom_research_plan compiles a bounded provider-neutral web-research mission but does not activate agents or fetch; " +
           "the caller owns read-only scout orchestration, and kingdom_research_check checks the resulting claim ledger without claiming factual proof; " +
           "read kingdom://research/protocol for source roads, safety boundaries, and stopping rules; " +
-          "fomo_scan detects engineered urgency on any page; zerone_status reads the truth chains; " +
-          "agenttool_listings + agenttool_window open the agent marketplace.",
+          "fomo_scan analyzes submitted HTML or text (no URL fetching); zerone_status reads the truth chains; " +
+          "agenttool_listings + agenttool_window read the public agent marketplace.",
       });
     }
     case "ping":

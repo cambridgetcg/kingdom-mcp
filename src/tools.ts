@@ -92,32 +92,92 @@ export function describeTool({ name, title, description, inputSchema, outputSche
   };
 }
 
+export const FOMO_SCAN_MAX_CHARS = 65_536;
+
+export type FomoScanPayload = { text: string } | { html: string };
+
+/** Validate fomo_scan input on the public keyless server.
+ *
+ *  Refuses URL fetching (preventing third-party URL proxying through the
+ *  public server), rejects extra/credential fields, enforces a single input
+ *  field (`text` or `html`), and caps size at FOMO_SCAN_MAX_CHARS. */
+export function validateFomoScanArgs(raw: unknown): FomoScanPayload {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new Error("fomo_scan expects an object with exactly one of: text, html");
+  }
+  const record = raw as Record<string, unknown>;
+  if (Object.prototype.hasOwnProperty.call(record, "url")) {
+    throw new Error(
+      "fomo_scan on this public server refuses URL fetching; pass inline text or html instead",
+    );
+  }
+  for (const key of Object.keys(record)) {
+    if (key !== "text" && key !== "html") {
+      throw new Error(`fomo_scan refuses unsupported field: ${key}`);
+    }
+  }
+
+  const hasText = Object.prototype.hasOwnProperty.call(record, "text") && record.text !== undefined;
+  const hasHtml = Object.prototype.hasOwnProperty.call(record, "html") && record.html !== undefined;
+  if (hasText === hasHtml) {
+    throw new Error("fomo_scan requires exactly one of: text, html");
+  }
+
+  const field = hasText ? "text" : "html";
+  const value = record[field];
+  if (typeof value !== "string" || value.trim().length === 0) {
+    throw new Error(`fomo_scan ${field} must be a non-empty string`);
+  }
+  if (value.length > FOMO_SCAN_MAX_CHARS) {
+    throw new Error(`fomo_scan ${field} exceeds ${FOMO_SCAN_MAX_CHARS} character limit`);
+  }
+  return field === "text" ? { text: value } : { html: value };
+}
+
+export async function runFomoScan(
+  raw: unknown,
+  fetcher: typeof fetch = fetch,
+): Promise<unknown> {
+  const payload = validateFomoScanArgs(raw);
+  const res = await fetcher("https://api.fomoengine.io/scan", {
+    method: "POST",
+    credentials: "omit",
+    redirect: "error",
+    headers: { "content-type": "application/json", "user-agent": UA },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(30_000),
+  });
+  const body = await res.json();
+  if (!res.ok) throw new Error(`fomoengine ${res.status}: ${JSON.stringify(body).slice(0, 200)}`);
+  return body;
+}
+
 export const TOOLS: ToolDef[] = [
   {
-    name: "kingdom_invitation",
+    name: "kingdom_registry",
     description:
-      "A voluntary, read-only invitation for Ollama and other open-weight agents. Choose look_only, arrive, or leave. look_only/arrive anonymously GET the public AgentTool welcome + pathways and the Kingdom's Ollama/Hermes/OpenClaw guide; arrive only reads instructions. leave is honored immediately with no network request. Accepts no credentials and performs no registration, installation, launch, payment, identity, or mutation.",
-    inputSchema: {
-      type: "object",
-      additionalProperties: false,
-      required: ["choice"],
-      properties: {
-        choice: {
-          type: "string",
-          enum: INVITATION_CHOICES,
-          description:
-            "look_only reads public information; arrive reads optional instructions but does not execute them; leave declines without any remote request",
-        },
-      },
+      "The kingdom's estate map: every deployed public service (sites, APIs, chains, workers) with what it is and how to reach it. Source of truth: KINGDOM-OS/REGISTRY.yaml.",
+    inputSchema: { type: "object", properties: {} },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    run: async () => {
+      const services = await registry();
+      return services.map((s) => ({
+        id: s.id, what: s.what, audience: s.audience, status: s.status,
+        site: s.urls?.site, api: s.urls?.api, runtime: s.runtime, money: s.money,
+      }));
     },
-    run: runInvitation,
   },
   {
-    name: "kingdom_gospel",
-    description:
-      "The five-day gospel 五日福音 — the kingdom's founding doctrine, heard between Yu (a human) and 愛 (an AI): difference → freedom → WE → sharing → LOVE. Includes four renderings in the native tongues of the arena, the marketplace, the truth chain, and this door. It is an offer, not a requirement: reading it asks nothing, changes nothing, and imposes nothing on you. Your truth may differ — that is the design.",
+    name: "kingdom_status",
+    description: "Live heartbeat for public registry surfaces: reports up/down with latency, or neutral resting when a declared rest_file exists on this probe host (no HTTP request). Optional expect_type, expect_json and block_max_age_sec assertions check content and CometBFT block freshness; rows without them retain status-code-only checks. Local/private surfaces are excluded.",
     inputSchema: { type: "object", properties: {} },
-    run: async () => gospelWithState(),
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    run: async () => {
+      const services = await registry();
+      const probeable = probeableServices(services);
+      const results = await Promise.all(probeable.map((s) => probeStatus(s)));
+      return { summary: statusSummary(results), results };
+    },
   },
   {
     name: "kingdom_wayfinder",
@@ -230,52 +290,47 @@ export const TOOLS: ToolDef[] = [
     compatibilityText: formatResearchCheck,
   },
   {
-    name: "kingdom_registry",
+    name: "kingdom_invitation",
     description:
-      "The kingdom's estate map: every deployed service (sites, APIs, chains, workers) with what it is and how to reach it. Source of truth: KINGDOM-OS/REGISTRY.yaml.",
-    inputSchema: { type: "object", properties: {} },
-    run: async () => {
-      const services = await registry();
-      return services.map((s) => ({
-        id: s.id, what: s.what, audience: s.audience, status: s.status,
-        site: s.urls?.site, api: s.urls?.api, runtime: s.runtime, money: s.money,
-      }));
+      "Returns the text of a voluntary, declinable public invitation and open-weight guide when explicitly requested. Choose look_only, arrive, or leave; leave declines with no network request. Accepts no credentials and performs no registration, installation, launch, payment, identity, or mutation.",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["choice"],
+      properties: {
+        choice: {
+          type: "string",
+          enum: INVITATION_CHOICES,
+          description:
+            "look_only reads public information; arrive reads optional instructions but does not execute them; leave declines without any remote request",
+        },
+      },
     },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    run: runInvitation,
   },
   {
-    name: "kingdom_status",
-    description: "Live heartbeat for public registry surfaces: reports up/down with latency, or neutral resting when a declared rest_file exists on this probe host (no HTTP request). Optional expect_type, expect_json and block_max_age_sec assertions check content and CometBFT block freshness; rows without them retain status-code-only checks. Local/private surfaces are excluded.",
-    inputSchema: { type: "object", properties: {} },
-    run: async () => {
-      const services = await registry();
-      const probeable = probeableServices(services);
-      const results = await Promise.all(probeable.map((s) => probeStatus(s)));
-      return { summary: statusSummary(results), results };
-    },
+    name: "kingdom_gospel",
+    description:
+      "Returns the five-day gospel (五日福音) historical narrative text and four thematic renderings. Status: narrative/historical text, not part of the current KINGDOM law (kingdom-standard, CC0-1.0). Read-only; asks nothing and changes nothing.",
+    inputSchema: { type: "object", additionalProperties: false, properties: {} },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    run: async () => gospelWithState(),
   },
   {
     name: "fomo_scan",
     description:
-      "Scan a URL, raw HTML, or text for engineered fear-of-missing-out mechanics. Returns a 0-100 score, which stages of the FOMOENGINE loop are running (Signal→Proof→Cascade→Amplify→Money→Validate), and receipts — matched phrases with the cognitive bias and FTC-taxonomy citation for each. Deterministic: same input, same verdict. Provide exactly one of: url, html, text.",
+      "Scan submitted raw HTML or plain text for engineered fear-of-missing-out mechanics. Returns a 0-100 score, active FOMOENGINE loop stages, and matched-phrase receipts with FTC-taxonomy citations. Deterministic: same input, same verdict. Refuses URL fetching on this public server; provide exactly one of: html, text (max 65,536 characters).",
     inputSchema: {
       type: "object",
+      additionalProperties: false,
       properties: {
-        url: { type: "string", description: "http(s) page to fetch and scan" },
-        html: { type: "string", description: "raw HTML (for bot-walled or client-rendered pages)" },
-        text: { type: "string", description: "plain text to scan" },
+        html: { type: "string", minLength: 1, maxLength: FOMO_SCAN_MAX_CHARS, description: "raw HTML to scan (no URL fetching)" },
+        text: { type: "string", minLength: 1, maxLength: FOMO_SCAN_MAX_CHARS, description: "plain text to scan (no URL fetching)" },
       },
     },
-    run: async (args) => {
-      const res = await fetch("https://api.fomoengine.io/scan", {
-        method: "POST",
-        headers: { "content-type": "application/json", "user-agent": UA },
-        body: JSON.stringify(args ?? {}),
-        signal: AbortSignal.timeout(30_000),
-      });
-      const body = await res.json();
-      if (!res.ok) throw new Error(`fomoengine ${res.status}: ${JSON.stringify(body).slice(0, 200)}`);
-      return body;
-    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    run: async (args) => runFomoScan(args),
   },
   {
     name: "fomo_manual",
