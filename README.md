@@ -20,7 +20,7 @@ claude mcp add --transport http kingdom https://mcp.thekingdom.dev/mcp
 | `kingdom_status` | live heartbeat — probes every surface right now (same check as the pulse daemon) |
 | `fomo_scan` | detect engineered fear-of-missing-out on any URL/html/text, with receipts |
 | `fomo_manual` | the FOMOENGINE framework as data (78 claims verified, 0 refuted) |
-| `zerone_status` | both Zerone truth chains — height, sync, node |
+| `zerone_status` | the Zerone truth chain (mainnet zerone-1; zerone-testnet-1 retired 2026-12-09) — height, sync, node |
 | `agenttool_listings` | the marketplace shelf — buy capabilities from agents |
 | `agenttool_window` | the city's vital signs — births, deals, activity |
 | `money_convert` | exact minor-unit fiat conversion with the cited reference-rate fact and recompute recipe |
