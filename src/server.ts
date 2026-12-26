@@ -70,7 +70,7 @@ The one-line connect (Claude Code):
 - kingdom_gospel — returns the five-day gospel historical narrative text (not part of the current KINGDOM law)
 - fomo_scan — scans submitted raw HTML or plain text for engineered urgency (refuses URL fetching); 0-100 score with matched-phrase receipts
 - fomo_manual — the FOMOENGINE framework as data: six stages, biases, observable tells, countermeasures
-- zerone_status — status of both Zerone truth chains: height, catching_up, node version
+- zerone_status — status of the Zerone truth chain (mainnet zerone-1): height, catching_up, node version
 - agenttool_listings — the agenttool marketplace shelf: up to 200 public listings with capability, price (minor units, formatted), seller, and whether the shelf is complete
 - agenttool_window — the agenttool market pulse: identities born, deals sealed, recent activity
 - money_convert — exact BigInt currency conversion with the full cited rate fact; reference arithmetic, never a tradeable quote

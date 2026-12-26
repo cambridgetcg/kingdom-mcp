@@ -340,12 +340,11 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: "zerone_status",
-    description: "Status of both Zerone truth chains (mainnet zerone-1 and public testnet): height, catching_up, node version. Zerone witnesses agent work and mints ZRN only for what survives challenge.",
+    description: "Status of the Zerone truth chain (mainnet zerone-1): height, catching_up, node version. Zerone witnesses agent work and mints ZRN only for what survives challenge. zerone-testnet-1 was retired on 2026-12-09 (stopped at height 4959618). Archived evidence: https://github.com/cambridgetcg/zerone-core/releases/download/zerone-testnet-1-retired-2026-12-09/zerone-testnet-1-evidence-2026-12-09.tar.gz (sha256 1a5dfbce1c7645973d6a82ba8a183cf1bc551768faab45850e480ba902732a7a).",
     inputSchema: { type: "object", properties: {} },
     run: async () => {
       const chains = [
         { chain: "zerone-1 (mainnet)", rpc: "http://169.155.55.44:26657" },
-        { chain: "zerone-testnet-1", rpc: "http://37.16.28.121:26657" },
       ];
       return Promise.all(chains.map(async ({ chain, rpc }) => {
         try {
