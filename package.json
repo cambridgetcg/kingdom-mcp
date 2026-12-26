@@ -1,6 +1,6 @@
 {
   "name": "kingdom-mcp",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "A public, read-only MCP server about the Kingdom's projects, for agents",
   "type": "module",
   "scripts": {

@@ -148,6 +148,19 @@ export function validateFomoScanArgs(raw: unknown): FomoScanPayload {
   return field === "text" ? { text: value } : { html: value };
 }
 
+/** When no scoring rule fires the scanner says CLEAN, which reads as more than it means. Say what it means first. */
+function withPlainReading(body: any): unknown {
+  if (body?.rulesFired !== 0) return body;
+  const marks = Array.isArray(body.rhetoric?.marks) ? body.rhetoric.marks : [];
+  const phrases = [...new Set(marks.map((mark: any) => mark?.match).filter((match: unknown) => typeof match === "string"))].slice(0, 5);
+  return {
+    plain_reading: phrases.length
+      ? `No scoring rule fired, but this wording presses the reader: ${phrases.map((phrase) => JSON.stringify(phrase)).join(", ")}. CLEAN below means only that no scoring rule fired.`
+      : "No scoring rule fired. CLEAN below means only that: this scanner misses shaming, invented recent buyers and many plain deadlines.",
+    ...body,
+  };
+}
+
 export async function runFomoScan(
   raw: unknown,
   fetcher: typeof fetch = fetch,
@@ -163,7 +176,7 @@ export async function runFomoScan(
   });
   const text = await readBoundedText(res);
   if (!res.ok) throw new Error(`fomoengine ${res.status}: ${upstreamReason(text) || text.slice(0, 200)}`);
-  return JSON.parse(text);
+  return withPlainReading(JSON.parse(text));
 }
 
 const STATUS_SHARED_SECONDS = 45;
