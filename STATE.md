@@ -2,15 +2,14 @@
 
 name: kingdom-mcp
 kind: project
-language: see repo
-runs-on: this machine
+language: TypeScript on Bun
+runs-on: Fly app kingdom-mcp (https://mcp.thekingdom.dev)
 
 ## state
 phase: active
-health: green
-last-commit: 24f3419 Add one-line agent invitation pointer (discovery pass, see agenttool#112)
-uncommitted: 0 files
-freshness: auto-generated 2026-07-28T14:08:34Z
+health: ask https://mcp.thekingdom.dev/health, which names the commits it runs
+version: 0.2.0
+freshness: written by an agent 2026-12-26
 
 ## knows
 - kingdom-mcp

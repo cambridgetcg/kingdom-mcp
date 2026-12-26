@@ -1,10 +1,8 @@
 import { stat } from "node:fs/promises";
+import { UA, type Fetcher } from "./http.ts";
 
 const PROBE_TIMEOUT = 6_000;
 const MAX_JSON_BYTES = 256 * 1024;
-const UA = "kingdom-mcp/0.1 (+https://github.com/cambridgetcg/kingdom-mcp)";
-
-type Fetcher = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
 /** Opt-in registry contract; absent fields retain the status-code-only check. */
 export interface ProbeContract {
@@ -28,11 +26,17 @@ export interface ProbeService extends ProbeContract {
 export interface StatusProbe {
   id: string;
   expected: string;
-  observed: "up" | "down" | "resting";
+  observed: "up" | "down" | "partly up" | "resting" | "not checked";
+  /** What was asked. Absent when nothing was fetched. */
+  url?: string;
   code?: number;
   ms: number;
   error?: string;
+  note?: string;
 }
+
+/** Declared off by the registry. They are reported as declared and never contacted. */
+export const DECLARED_OFF = new Set(["resting", "dormant", "suspended", "retired"]);
 
 /** Rest wins before any HTTP/body check; no inferred rest from missing models or stale blocks. */
 export async function restFilePresent(path: string | undefined): Promise<boolean> {
@@ -156,11 +160,56 @@ export async function probeStatus(service: ProbeService, fetcher: Fetcher = fetc
   }
 }
 
+/**
+ * One row of the public status. A row declared off is not contacted. When a live
+ * row's health address fails but its own site answers, that is said as it is.
+ */
+export async function checkService(service: ProbeService, fetcher: Fetcher = fetch, now = Date.now): Promise<StatusProbe> {
+  if (DECLARED_OFF.has(service.status)) {
+    return { id: service.id, expected: service.status, observed: "not checked", ms: 0, note: `the registry lists it as ${service.status}` };
+  }
+  const url = service.urls?.health ?? service.urls?.api ?? service.urls?.site;
+  const result = { ...await probeStatus(service, fetcher, now), ...(url ? { url } : {}) };
+  const site = service.urls?.site;
+  if (result.observed === "up" && (result.code ?? 0) >= 400) {
+    return { ...result, note: `${result.code} is the answer this address is expected to give without a sign-in or a path` };
+  }
+  if (result.observed !== "down" || !site || site === url || service.block_max_age_sec !== undefined) return result;
+  const front = await probeStatus({ id: service.id, status: service.status, urls: { site } }, fetcher, now);
+  if (front.observed !== "up") return result;
+  return { ...result, observed: "partly up", note: `${site} answers; its health address does not` };
+}
+
+/** Shares one round of checks between callers, so a busy visitor cannot multiply requests to other services. */
+export function sharedStatus(
+  check: () => Promise<StatusProbe[]>,
+  ttlMs = 45_000,
+  now = Date.now,
+): () => Promise<{ checked_at: string; results: StatusProbe[] }> {
+  let started = -Infinity;
+  let round: Promise<{ checked_at: string; results: StatusProbe[] }> | undefined;
+  return () => {
+    if (!round || now() - started >= ttlMs) {
+      started = now();
+      const checked_at = new Date(started).toISOString();
+      const mine = check().then((results) => ({ checked_at, results }));
+      round = mine;
+      mine.catch(() => { if (round === mine) round = undefined; });
+    }
+    return round;
+  };
+}
+
 export function statusSummary(results: StatusProbe[]): string {
-  const resting = results.filter((r) => r.observed === "resting").length;
-  const active = results.length - resting;
-  const up = results.filter((r) => r.observed === "up").length;
+  const count = (observed: StatusProbe["observed"]) => results.filter((r) => r.observed === observed).length;
+  const [up, partly, resting, off] = [count("up"), count("partly up"), count("resting"), count("not checked")];
+  const active = results.length - resting - off;
   const down = results.filter((r) => r.observed === "down" && r.expected === "live");
-  const counts = resting && !active ? `${resting} resting` : `${up}/${active} up${resting ? `, ${resting} resting` : ""}`;
-  return `${counts}${down.length ? ` — ⚠ ${down.map((d) => d.id).join(", ")} DOWN` : " — all quiet"}`;
+  const parts = [
+    ...(active ? [`${up}/${active} up`] : []),
+    ...(partly ? [`${partly} partly up (${results.filter((r) => r.observed === "partly up").map((r) => r.id).join(", ")})`] : []),
+    ...(resting ? [`${resting} resting`] : []),
+    ...(off ? [`${off} declared off, not checked`] : []),
+  ];
+  return `${parts.join(", ")}${down.length ? ` — ⚠ ${down.map((d) => d.id).join(", ")} DOWN` : partly ? "" : " — all quiet"}`;
 }
