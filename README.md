@@ -267,6 +267,13 @@ renderers, and extractors remain replaceable caller-owned adapters.
 - **Arguments held to the published schema** (`src/check-args.ts`), and an
   upstream's own reason is passed on when it refuses.
 
+## The public listing
+
+`server.json` is this server's entry in the official MCP registry,
+`io.github.cambridgetcg/kingdom-mcp`. After a deploy that changes the version, run
+the "List in the MCP registry" workflow from main with `publish` ticked. It
+refuses unless the live server already runs that version. No key is kept anywhere.
+
 ## Run / deploy
 
 ```sh

@@ -9,7 +9,8 @@ import { metricsText, resetMetrics } from "./metrics.ts";
 import { RESEARCH_REPORT_CONTRACT, RESEARCH_REPORT_CONTRACT_URI } from "./research.ts";
 import { resourceIndex } from "./resources.ts";
 import { createRequestHandler, FixedWindowRateLimiter, handleRequest, networkKey, VERSION } from "./server.ts";
-import { TOOLS, publishedOutputSchema, registryMap, toolIndex, type RegistryService } from "./tools.ts";
+import LISTING from "../server.json";
+import { TOOLS, publishedOutputSchema, registryMap, runFomoScan, toolIndex, type RegistryService } from "./tools.ts";
 import { rankWayfinderPaths } from "./wayfinder.ts";
 import { ZERONE_GUIDE_URL, runZeroneOpenWork, runZeroneStatus } from "./zerone.ts";
 
@@ -114,6 +115,15 @@ describe("other services are quoted, not hidden", () => {
     globalThis.fetch = (async () => Response.json({ title: "unknown asset", detail: "'JPY' is not in the registry", next_actions: ["GET /v1/assets"] }, { status: 422 })) as unknown as typeof fetch;
     const result = await call("money_convert", { amount_minor: "100", from: "GBP", to: "JPY" });
     expect(result.content[0].text).toContain("422 unknown asset — 'JPY' is not in the registry — next: GET /v1/assets");
+  });
+
+  test("a scan in which no rule fired is not passed on as a clean bill", async () => {
+    const scan = (marks: object[]) => runFomoScan({ text: "x" }, (async () => Response.json({ score: 0, verdict: "CLEAN", rulesFired: 0, rhetoric: { marks } })) as unknown as typeof fetch) as any;
+    const pressed = await scan([{ match: "Today only" }, { match: "Today only" }]);
+    expect(Object.keys(pressed)[0]).toBe("plain_reading");
+    expect(pressed.plain_reading).toContain('presses the reader: "Today only". CLEAN below means only');
+    expect(pressed.verdict).toBe("CLEAN"); // the scanner's own words stay as they are
+    expect((await scan([])).plain_reading).toContain("misses shaming");
   });
 
   test("a money error says which tool here can help", async () => {
@@ -263,6 +273,15 @@ describe("what the door keeps about visitors", () => {
     expect(text).toContain('route="/.well-known",method="GET",status="404"} 1');
     expect(text).not.toMatch(/203\.0\.113|diary|leave|oauth|laptop|codex/);
     expect((await createRequestHandler()(new Request("http://localhost/metrics"))).status).toBe(404);
+  });
+});
+
+describe("the public listing", () => {
+  test("names this server, this version and nothing that needs a key", () => {
+    expect(LISTING.name).toBe("io.github.cambridgetcg/kingdom-mcp"); // fixed for good once published
+    expect(LISTING.version).toBe(VERSION);
+    expect(LISTING.description.length).toBeLessThanOrEqual(100);
+    expect(LISTING.remotes).toEqual([{ type: "streamable-http", url: "https://mcp.thekingdom.dev/mcp" }]);
   });
 });
 

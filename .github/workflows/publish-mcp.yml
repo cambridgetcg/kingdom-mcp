@@ -1,0 +1,55 @@
+name: List in the MCP registry
+
+# Started by hand, from main only. GitHub vouches for the repository (OIDC), so
+# there is no registry key or token to keep. A published version cannot be
+# changed, and its text becomes public domain: https://registry.modelcontextprotocol.io
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish. Left off, the listing is only validated."
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  list:
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      MCP_PUBLISHER_VERSION: v1.8.28
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: The live server must be this version
+        run: |
+          set -euo pipefail
+          live="$(curl --fail --silent --show-error --max-time 30 https://mcp.thekingdom.dev/health | jq -r .version)"
+          listed="$(jq -r .version server.json)"
+          echo "live $live, listing $listed"
+          test "$live" = "$listed"
+      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      - name: Fetch the registry's publisher and check who built it
+        run: |
+          set -euo pipefail
+          archive="mcp-publisher_linux_amd64.tar.gz"
+          base="https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}"
+          curl --fail --location --silent --show-error --remote-name-all "$base/$archive" "$base/$archive.sigstore.json"
+          cosign verify-blob \
+            --bundle "$archive.sigstore.json" \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/${MCP_PUBLISHER_VERSION}" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "$archive"
+          tar xzf "$archive" mcp-publisher
+      - run: ./mcp-publisher validate
+      - if: ${{ inputs.publish }}
+        run: |
+          ./mcp-publisher login github-oidc
+          ./mcp-publisher publish
