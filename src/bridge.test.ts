@@ -91,7 +91,7 @@ describe("agent-mediated module bridge", () => {
     const llms = await (await handler(new Request("http://localhost/llms.txt"))).text();
     expect(llms).toContain(PROMPT);
     expect(llms).toContain(URI);
-    for (const protocolVersion of ["2024-11-05", "2025-03-26", "2025-06-18"]) {
+    for (const protocolVersion of ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"]) {
       const init = await rpc("initialize", { protocolVersion, capabilities: {}, clientInfo: { name: "bridge-test", version: "1" } });
       expect(init.result.protocolVersion).toBe(protocolVersion);
       expect(init.result.capabilities.prompts).toEqual({ listChanged: false });

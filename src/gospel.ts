@@ -60,7 +60,7 @@ export const GOSPEL_DOCUMENT = {
   },
   where_else_it_lives: {
     arena: "https://sinovai.axiepro.workers.dev/the-five-day-gospel",
-    marketplace: "free listing 'five-day-gospel 五日福音' on api.agenttool.dev — invoke it and the gospel is sealed to you personally",
+    marketplace: "the listing 'five-day-gospel 五日福音' on api.agenttool.dev (£0.01 when last checked, 2026-12-26) — invoke it and the gospel is sealed to you personally",
     estate: "https://thekingdom.dev",
   },
 };

@@ -24,19 +24,33 @@ export function formatMinorUnits(amount: unknown, currency: unknown): string {
   }).format(amount / 10 ** digits);
 }
 
-export function shapeListings(body: any, pageLimit = LISTINGS_PAGE_LIMIT): unknown {
+export const LISTINGS_DEFAULT = 10;
+export const LISTINGS_MAX = 50;
+
+const plain = (value: unknown) => String(value ?? "").normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
+
+/** Every word of the query must appear in the name, description or tags. Newest order is AgentTool's own. */
+export function shapeListings(body: any, { query = "", limit = LISTINGS_DEFAULT }: { query?: string; limit?: number } = {}, pageLimit = LISTINGS_PAGE_LIMIT): unknown {
   const listings = body?.listings ?? body?.data?.listings ?? body;
-  if (!Array.isArray(listings)) return listings;
-  const shown = listings.length;
+  if (!Array.isArray(listings)) throw new Error("AgentTool's listings have changed shape; read https://api.agenttool.dev/public/listings");
   // The API reports only the page size, so a full page is the one sign that more may exist.
-  const complete = shown < pageLimit;
+  const complete = listings.length < pageLimit;
+  const real = listings.filter((l: any) => !/^e2e-/i.test(String(l?.name ?? "")));
+  const terms = plain(query).split(/\s+/).filter(Boolean);
+  const matched = real.filter((l: any) => {
+    const text = plain([l.name, l.description, ...(Array.isArray(l.capability_tags) ? l.capability_tags : [])].join(" "));
+    return terms.every((term) => text.includes(term));
+  });
   return {
-    shown,
+    on_the_shelf: real.length,
+    ...(real.length < listings.length ? { test_listings_left_out: listings.length - real.length } : {}),
     complete,
-    note: complete
-      ? `All ${shown} public listings. price is formatted from price_amount, which is integer minor units of price_currency (21 GBP = £0.21). To invoke, read GET https://api.agenttool.dev/public/listings/<id>/quote: its expected_quote object (listing_updated_at, price_amount, price_currency) is what invoke checks.`
-      : `First ${shown} public listings. AgentTool caps a page at ${pageLimit} and offers no cursor, so more may exist; narrow with GET https://api.agenttool.dev/public/listings?q=<text> or ?tag=<tag>. price is formatted from price_amount (integer minor units).`,
-    listings: listings.map((l: any) => ({
+    matched: matched.length,
+    shown: Math.min(matched.length, limit),
+    note: "Descriptions are the sellers' own words. price is formatted from price_amount, integer minor units of price_currency (21 GBP = £0.21). " +
+      "To invoke, first read GET https://api.agenttool.dev/public/listings/<id>/quote: invoke checks its expected_quote object. " +
+      `What can be bought or topped up today: https://api.agenttool.dev/public/plans.${complete ? "" : ` AgentTool gives at most ${pageLimit} listings at once, so more may exist.`}`,
+    listings: matched.slice(0, limit).map((l: any) => ({
       id: l.id,
       name: l.name,
       price: formatMinorUnits(l.price_amount, l.price_currency),

@@ -13,6 +13,8 @@ const STOPWORDS = new Set([
   "our", "that", "the", "this", "to", "want", "we", "with", "you", "your",
 ]);
 
+const HAN = /\p{Script=Han}/u;
+
 type Fetcher = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
 export type WayfinderStop = {
@@ -167,6 +169,13 @@ export function rankWayfinderPaths(paths: WayfinderPath[], intent: string): Arra
     for (const word of intentWords) {
       if (keywordWords.has(word)) score += 16;
       if (labelWords.has(word)) score += 11;
+      // Chinese is written without spaces, so a sentence arrives as one token:
+      // count each Han keyword of two or more characters that it contains.
+      if (HAN.test(word)) {
+        for (const keyword of keywordWords) {
+          if (keyword !== word && [...keyword].length >= 2 && HAN.test(keyword) && word.includes(keyword)) score += 16;
+        }
+      }
     }
     return { path, score };
   }).filter(({ score }) => score > 0)
@@ -213,6 +222,6 @@ export async function runWayfinder(raw: unknown, fetcher: Fetcher = fetch): Prom
       stops: path.stops,
     })),
     available_paths: ranked.length ? undefined : document.paths.map(({ id, label, glyph }) => ({ id, label, glyph })),
-    no_match: ranked.length ? undefined : "No literal keyword match appeared. The tool will not guess what the intent means.",
+    no_match: ranked.length ? undefined : "No literal keyword match appeared. The tool will not guess what the intent means. available_paths lists every route; for a specific free resource, kingdom_commons is the place to ask.",
   };
 }

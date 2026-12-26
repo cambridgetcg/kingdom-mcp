@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { mkdtemp, rmdir, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { probeStatus, statusSummary, type ProbeService } from "./status-probe.ts";
-import { TOOLS, probeableServices } from "./tools.ts";
+import { DECLARED_OFF, checkService, probeStatus, sharedStatus, statusSummary, type ProbeService } from "./status-probe.ts";
+import { checkEverything, probeableServices } from "./tools.ts";
 import EMBEDDED from "./registry.gen.json";
 
 const NOW = Date.parse("2026-10-19T12:00:00Z");
@@ -214,26 +214,65 @@ describe("opt-in CometBFT halt detection", () => {
   });
 });
 
-test("kingdom_status delegates to the contract without widening the registry target set", async () => {
-  const originalFetch = globalThis.fetch;
-  const rows = EMBEDDED.services as ProbeService[];
-  const first = rows[0];
-  const originalType = first.expect_type;
-  first.expect_type = "application/json";
-  const calls: string[] = [];
-  globalThis.fetch = (async (url: string | URL | Request) => {
-    calls.push(String(url));
-    return new Response("<html>shell</html>", { headers: { "content-type": "text/html" } });
-  }) as typeof fetch;
-  try {
-    const result: any = await TOOLS.find(({ name }) => name === "kingdom_status")!.run({});
-    expect(calls).toEqual(probeableServices(rows).map((s) => s.urls!.health ?? s.urls!.api ?? s.urls!.site));
-    expect(result.results.find(({ id }: any) => id === first.id)).toMatchObject({ observed: "down", code: 200 });
-    expect(result.summary).toContain(`${first.id} DOWN`);
-    expect(result.results.filter(({ observed }: any) => observed === "down")).toHaveLength(1);
-  } finally {
-    if (originalType === undefined) delete first.expect_type;
-    else first.expect_type = originalType;
-    globalThis.fetch = originalFetch;
-  }
+describe("the public status round", () => {
+  const live = (over: Partial<ProbeService> = {}): ProbeService => ({ id: "a", status: "live", urls: { api: "https://a.example/" }, ...over });
+
+  test("a row declared off is reported as declared and never contacted", async () => {
+    for (const status of ["resting", "dormant", "suspended"]) {
+      const row = await checkService(live({ status }), async () => { throw new Error("must not be contacted"); });
+      expect(row).toMatchObject({ observed: "not checked", expected: status });
+      expect(statusSummary([row, { id: "b", expected: "live", observed: "up", ms: 0 }])).toBe("1/1 up, 1 declared off, not checked — all quiet");
+    }
+  });
+
+  test("a live site with a failing health address is partly up, not down", async () => {
+    const row = await checkService(live({ urls: { site: "https://a.example", health: "https://a.example/guest.json" } }),
+      async (url) => new Response("", { status: String(url).endsWith("guest.json") ? 404 : 200 }));
+    expect(row).toMatchObject({ observed: "partly up", code: 404, url: "https://a.example/guest.json" });
+    expect(statusSummary([row])).toBe("0/1 up, 1 partly up (a)");
+    const gone = await checkService(live({ urls: { site: "https://a.example", health: "https://a.example/h" } }), async () => new Response("", { status: 500 }));
+    expect(statusSummary([gone])).toContain("⚠ a DOWN");
+  });
+
+  test("a halted chain stays down even though its site or RPC answers", async () => {
+    const body = { result: { sync_info: { latest_block_time: "2026-10-19T11:00:00Z", catching_up: false } } };
+    const row = await checkService(live({ urls: { site: "https://a.example", api: "https://a.example/rpc" }, block_max_age_sec: 300 }), async () => Response.json(body), () => NOW);
+    expect(row).toMatchObject({ observed: "down" });
+    expect(row.error).toContain("HALTED");
+  });
+
+  test("the embedded board keeps the chain's freshness rule and its own date", () => {
+    const zerone = (EMBEDDED.services as any[]).find(({ id }) => id === "zerone-1");
+    expect(zerone.block_max_age_sec).toBeGreaterThan(0);
+    expect(EMBEDDED.updated).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
+  test("many callers share one round, and a failed round is not kept", async () => {
+    let now = 0, rounds = 0;
+    const read = sharedStatus(async () => { rounds += 1; return [{ id: "a", expected: "live", observed: "up", ms: 1 }]; }, 45_000, () => now);
+    await Promise.all(Array.from({ length: 60 }, read));
+    expect(rounds).toBe(1);
+    now = 44_999; await read(); expect(rounds).toBe(1);
+    now = 45_000; await read(); expect(rounds).toBe(2);
+    let tries = 0;
+    const shaky = sharedStatus(async () => { tries += 1; if (tries === 1) throw new Error("first"); return []; }, 45_000, () => 0);
+    await expect(shaky()).rejects.toThrow("first");
+    expect((await shaky()).results).toEqual([]);
+  });
+
+  test("it contacts only the registry's live public addresses", async () => {
+    const originalFetch = globalThis.fetch;
+    const calls: string[] = [];
+    globalThis.fetch = (async (url: string | URL | Request) => { calls.push(String(url)); return new Response("ok"); }) as typeof fetch;
+    try {
+      await checkEverything();
+      const expected = probeableServices(EMBEDDED.services as ProbeService[]).filter((s) => !DECLARED_OFF.has(s.status));
+      const own = new Set(expected.flatMap((s) => Object.values(s.urls!)));
+      expect(expected.length).toBeGreaterThan(5);
+      expect(calls.every((url) => own.has(url))).toBe(true);
+      expect(calls.some((url) => url.includes("zerone-dev-1"))).toBe(false);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
 });

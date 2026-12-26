@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
-// embed-registry — bake a PUBLIC-SAFE subset of the kingdom registry into the
-// image. KINGDOM-OS is a private repo; this strips operator notes and deploy
-// recipes, keeping only what an agent at the front door legitimately needs.
+// embed-registry — bake a visitor's subset of the kingdom registry into the
+// image. It leaves out operator notes and deploy recipes, keeping what an agent
+// at the front door needs, and records which commits it was made from.
 // Refresh only from a reviewed source:
 // KINGDOM_REGISTRY=/path/to/REGISTRY.yaml bun scripts/embed-registry.ts
 
@@ -24,7 +24,8 @@ const PUBLIC_MONEY_CLAUSES = [
 const PUBLIC_ART_MONEY = "art data listing on agenttool (the first listing that ever earned)";
 
 export function publicMoney(raw: unknown): string | undefined {
-  if (typeof raw !== "string") return undefined;
+  // A price or a payment address without its "no longer sold" is worse than nothing.
+  if (typeof raw !== "string" || /\b(?:retired|closed|no longer|paused)\b/i.test(raw)) return undefined;
   const kept = raw.split(";").flatMap((clause) => {
     if (clause.trim() === PUBLIC_ART_MONEY) return [PUBLIC_ART_MONEY];
     return clause.split(/[(),]/)
@@ -49,6 +50,9 @@ export function publicService(service: any): Record<string, unknown> {
     status: service.status,
     urls: publicUrls(service.urls),
     expect: service.expect,
+    expect_type: service.expect_type,
+    expect_json: service.expect_json,
+    block_max_age_sec: service.block_max_age_sec,
     runtime: service.runtime?.startsWith("local-launchd") ? "local" : service.runtime, // launchd labels are operator detail
     money: publicMoney(service.money),
   };
@@ -60,11 +64,16 @@ export async function embedRegistry(source = process.env.KINGDOM_REGISTRY, outpu
   }
   const doc = Bun.YAML.parse(await Bun.file(source).text()) as any;
   const services = (doc.services ?? []).map(publicService);
-  await Bun.write(output, JSON.stringify({ updated: doc.updated, generated: new Date().toISOString(), services }, null, 1));
+  const commit = (value: string | undefined) => /^[0-9a-f]{40}$/.test(value ?? "") ? value : undefined;
+  await Bun.write(output, JSON.stringify({
+    updated: doc.updated, generated: new Date().toISOString(),
+    registry_commit: commit(process.env.KINGDOM_REGISTRY_COMMIT), server_commit: commit(process.env.KINGDOM_MCP_COMMIT),
+    services,
+  }, null, 1));
   return services.length;
 }
 
 if (import.meta.main) {
   const count = await embedRegistry();
-  console.log(`embedded ${count} services → src/registry.gen.json (private URLs + notes/deploy/repo stripped; money curated)`);
+  console.log(`embedded ${count} services → src/registry.gen.json (notes, deploy and repo left out; money curated)`);
 }

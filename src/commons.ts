@@ -386,6 +386,11 @@ export const COMMONS_OUTPUT_SCHEMA = {
         },
       },
     },
+    shelf: {
+      type: "array",
+      description: "Present only with no_match: the id and name of every resource inside the exact filters",
+      items: { type: "object", additionalProperties: false, required: ["id", "name"], properties: { id: { type: "string" }, name: { type: "string" } } },
+    },
     no_match: { type: "string" },
   },
 } as const;
@@ -795,9 +800,26 @@ export function normalizeCommonsText(value: string): string {
     .replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 }
 
+// Words that say how or in what form a resource is wanted, not what it is about.
+// Every catalog entry is free by design; access needs belong in the exact filters.
+const GENERIC_WORDS = new Set([
+  "free", "open", "api", "apis", "data", "dataset", "datasets", "no", "without", "account", "accounts",
+  "key", "keys", "public", "json", "csv", "rest", "download", "bulk", "feed", "live", "via", "using",
+  "database", "source", "sources", "service", "services", "tool", "tools", "resource", "resources",
+]);
+
+/** Fold simple English plurals so "maps" meets "map" and "vulnerabilities" meets "vulnerability". */
+function foldPlural(word: string): string {
+  if (word.length > 4 && word.endsWith("ies")) return `${word.slice(0, -3)}y`;
+  if (word.length > 4 && /(?:ches|shes|sses|xes)$/.test(word)) return word.slice(0, -2);
+  if (word.length > 3 && word.endsWith("s") && !/(?:ss|us|is)$/.test(word)) return word.slice(0, -1);
+  return word;
+}
+
 function words(value: string, limit = 32): string[] {
   return [...new Set(normalizeCommonsText(value).split(" ")
-    .filter((word) => (word.length > 1 || /^\d$/.test(word)) && !STOPWORDS.has(word)))].slice(0, limit);
+    .filter((word) => (word.length > 1 || /^\d$/.test(word)) && !STOPWORDS.has(word))
+    .map(foldPlural))].slice(0, limit);
 }
 
 function overlapScore(needWords: string[], value: string | string[], weight: number): number {
@@ -811,8 +833,8 @@ export function rankCommonsResources(
   category?: CommonsCategoryId,
 ): Array<{ resource: CommonsResource; score: number }> {
   const normalized = normalizeCommonsText(need);
-  const needWords = words(need);
-  if (!normalized || !needWords.length) return [];
+  const needWords = words(need).filter((word) => !GENERIC_WORDS.has(word));
+  if (!normalized) return [];
 
   return resources.filter((resource) => !category || resource.category_ids.includes(category))
     .map((resource) => {
@@ -822,6 +844,9 @@ export function rankCommonsResources(
       score += overlapScore(needWords, resource.keywords, 30);
       score += overlapScore(needWords, `${resource.id} ${resource.name}`, 22);
       score += overlapScore(needWords, resource.provider, 14);
+      // A resource must meet a specific word in its keywords, id, name, or provider;
+      // matches only in prose fields are left out rather than guessed.
+      if (score === 0) return { resource, score: 0 };
       score += overlapScore(needWords, resource.good_for, 12);
       score += overlapScore(needWords, resource.audiences, 8);
       score += overlapScore(needWords, `${resource.description} ${resource.coverage}`, 4);
@@ -855,9 +880,10 @@ function rankCommonsKits(
   allowedResourceIds: Set<string>,
 ): Array<{ kit: CommonsKit; score: number }> {
   const normalized = normalizeCommonsText(need);
-  const needWords = words(need);
+  const needWords = words(need).filter((word) => !GENERIC_WORDS.has(word));
   const matchedResourceIds = new Set(rankedResources.map(({ resource }) => resource.id));
-  if (!normalized || !needWords.length) return [];
+  const best = rankedResources[0]?.resource.id;
+  if (!normalized) return [];
 
   return kits.filter((kit) => kit.resource_ids.some((id) => allowedResourceIds.has(id)))
     .map((kit) => {
@@ -866,6 +892,8 @@ function rankCommonsKits(
       let score = 0;
       score += overlapScore(needWords, kit.keywords, 30);
       score += overlapScore(needWords, `${kit.id} ${kit.label}`, 22);
+      // A kit is offered for its own words, or because it holds the best match.
+      if (score === 0 && !(best && kit.resource_ids.includes(best))) return { kit, score: 0 };
       score += overlapScore(needWords, `${kit.invitation} ${kit.steps.join(" ")}`, 5);
       score += kit.resource_ids.filter((id) => matchedResourceIds.has(id)).length * 3;
       return { kit, score };
@@ -997,7 +1025,8 @@ function matchCommons(
     matches,
     matched_kits: matchedKits,
     ...(!matches.length && !matchedKits.length ? {
-      no_match: "No literal catalog match appeared within the selected exact filters. The tool will not guess what the need means.",
+      no_match: "No literal catalog match appeared within the selected exact filters. The tool will not guess what the need means. shelf names everything inside those filters; ask again with an id for its record.",
+      shelf: eligibleResources.map(({ id, name }) => ({ id, name })),
     } : {}),
   };
 }
@@ -1117,7 +1146,11 @@ export function formatCommonsCompatibilityText(result: unknown): string {
     if (omittedBlocks === before) kitHeadingAdded = true;
   }
 
-  if (typeof result.no_match === "string") lines.push(`No match: ${compactText(result.no_match, 300)}`);
+  if (typeof result.no_match === "string") {
+    lines.push(`No match: ${compactText(result.no_match, 400)}`);
+    const shelf = Array.isArray(result.shelf) ? result.shelf.filter(isRecord) : [];
+    if (shelf.length) lines.push(`Shelf: ${shelf.map(({ id, name }) => `${compactText(id, 80)} (${compactText(name, 80)})`).join("; ")}`);
+  }
   if (omittedBlocks) lines.push(`${omittedBlocks} additional selected item${omittedBlocks === 1 ? "" : "s"} remain in structured content.`);
   lines.push(...footer);
   const text = lines.join("\n");
