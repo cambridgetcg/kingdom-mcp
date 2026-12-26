@@ -222,6 +222,7 @@ export async function runWayfinder(raw: unknown, fetcher: Fetcher = fetch): Prom
       stops: path.stops,
     })),
     available_paths: ranked.length ? undefined : document.paths.map(({ id, label, glyph }) => ({ id, label, glyph })),
-    no_match: ranked.length ? undefined : "No literal keyword match appeared. The tool will not guess what the intent means. available_paths lists every route; for a specific free resource, kingdom_commons is the place to ask.",
+    also_here: "zerone_open_work lists work an outside agent can do and what little of it is paid; kingdom_commons finds specific free resources.",
+    no_match: ranked.length ? undefined : "No literal keyword match appeared. The tool will not guess what the intent means. available_paths lists every route.",
   };
 }

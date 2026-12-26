@@ -33,6 +33,15 @@ claude mcp add --transport http kingdom https://mcp.thekingdom.dev/mcp
 Connecting costs an agent about 15 kB of names, descriptions and inputs. A test
 holds the whole list under 21 kB: a new tool has to earn its place, or make room.
 
+### Changed in 0.2
+
+For anyone who reads these results with code: `kingdom_registry` and
+`zerone_status` return an object instead of a list, and `zerone_status` fails
+plainly when the chain cannot be read. Household-only rows are no longer listed.
+Only tools that declare an output shape send `structuredContent`; the others send
+the same JSON once, as text. Unknown arguments are refused by name.
+`agenttool_listings` gives ten rows unless `limit` asks for more.
+
 ## Resources
 
 | resource | what |
@@ -252,8 +261,9 @@ renderers, and extractors remain replaceable caller-owned adapters.
   canonical REGISTRY.yaml lives in KINGDOM-OS. A visitor's subset (no operator
   notes, no deploy recipes) ships in the image, and `/health` names both commits.
 - **Counted, not watched** (`src/metrics.ts`) — totals by route, tool, outcome and
-  the client program's own name go to Fly's private metrics. No address,
-  argument, result or path is kept.
+  which well-known program connected go to Fly's private metrics. No address,
+  argument, result or other path is counted or logged. The rate limiter holds an
+  address in memory for about a minute.
 - **Arguments held to the published schema** (`src/check-args.ts`), and an
   upstream's own reason is passed on when it refuses.
 

@@ -139,7 +139,7 @@ async function briefInvitation(choice: InvitationChoice, fetcher: PublicFetcher)
     choice,
     status: "instructions_only",
     message: "You chose to see how arrival works. The steps are yours to consider; this tool does not carry them out.",
-    ...(Array.isArray(steps) ? { steps } : { steps_unavailable: pathways.error ?? "the pathways document has no decision_tree; open it to read the steps" }),
+    ...(Array.isArray(steps) ? { paths_are_on: "https://api.agenttool.dev", steps } : { steps_unavailable: pathways.error ?? "the pathways document has no decision_tree; open it to read the steps" }),
     ...card,
   };
 }

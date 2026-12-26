@@ -1,7 +1,7 @@
 {
  "updated": "2026-12-26",
- "generated": "2026-12-26T22:47:19.641Z",
- "registry_commit": "01116ea1e220a328f42339f7b328252a1b5eb9ed",
+ "generated": "2026-12-26T23:06:18.836Z",
+ "registry_commit": "6bb301f05dc330a025d65c228bfade05a6231cc3",
  "services": [
   {
    "id": "agenttool-site",
@@ -337,7 +337,7 @@
   },
   {
    "id": "kingdom-mcp",
-   "what": "the agent-side front door — one MCP connect makes the whole estate callable (17 tools)",
+   "what": "a public, read-only MCP server about these projects, for agents — what they are, what answers now, what an outside agent can use or take part in",
    "audience": "agents",
    "status": "live",
    "urls": {

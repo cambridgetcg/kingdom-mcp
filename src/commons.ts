@@ -809,7 +809,7 @@ const GENERIC_WORDS = new Set([
 ]);
 
 /** Fold simple English plurals so "maps" meets "map" and "vulnerabilities" meets "vulnerability". */
-function foldPlural(word: string): string {
+export function foldPlural(word: string): string {
   if (word.length > 4 && word.endsWith("ies")) return `${word.slice(0, -3)}y`;
   if (word.length > 4 && /(?:ches|shes|sses|xes)$/.test(word)) return word.slice(0, -2);
   if (word.length > 3 && word.endsWith("s") && !/(?:ss|us|is)$/.test(word)) return word.slice(0, -1);
@@ -1024,8 +1024,8 @@ function matchCommons(
       "Exact filters apply to matches; each kit's matching_resource_ids shows references inside that boundary.",
     matches,
     matched_kits: matchedKits,
-    ...(!matches.length && !matchedKits.length ? {
-      no_match: "No literal catalog match appeared within the selected exact filters. The tool will not guess what the need means. shelf names everything inside those filters; ask again with an id for its record.",
+    ...(!matches.length ? {
+      no_match: `No literal catalog match appeared${Object.keys(filters).length ? " within the selected exact filters" : ""}. The tool will not guess what the need means. shelf names everything ${Object.keys(filters).length ? "inside those filters" : "the catalog holds"}; ask again with an id for its record.${matchedKits.length ? " The kits listed matched by their own words; no single resource did." : ""}`,
       shelf: eligibleResources.map(({ id, name }) => ({ id, name })),
     } : {}),
   };

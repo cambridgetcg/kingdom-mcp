@@ -2,12 +2,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { publicMoney, publicService } from "../scripts/embed-registry.ts";
 import { rankCommonsResources } from "./commons.ts";
-import { getJson, readBoundedText } from "./http.ts";
+import { MAX_UPSTREAM_BYTES, getJson, readBoundedText } from "./http.ts";
+import { runInvitation } from "./invitation.ts";
 import { shapeListings } from "./listings.ts";
 import { metricsText, resetMetrics } from "./metrics.ts";
 import { RESEARCH_REPORT_CONTRACT, RESEARCH_REPORT_CONTRACT_URI } from "./research.ts";
 import { resourceIndex } from "./resources.ts";
-import { createRequestHandler, FixedWindowRateLimiter, handleRequest, networkKey } from "./server.ts";
+import { createRequestHandler, FixedWindowRateLimiter, handleRequest, networkKey, VERSION } from "./server.ts";
 import { TOOLS, publishedOutputSchema, registryMap, toolIndex, type RegistryService } from "./tools.ts";
 import { rankWayfinderPaths } from "./wayfinder.ts";
 import { ZERONE_GUIDE_URL, runZeroneOpenWork, runZeroneStatus } from "./zerone.ts";
@@ -49,6 +50,29 @@ describe("connecting is cheap and forgiving", () => {
     }
   });
 
+  test("the handoff shape that KINGDOM-OS checks at each hub release stays published", async () => {
+    const body = await (await door()(post("/mcp", { jsonrpc: "2.0", id: 1, method: "tools/list" }))).json() as any;
+    const handoff = body.result.tools.find(({ name }: any) => name === "kingdom_commons").outputSchema.properties.matches.items.properties.agent_handoff;
+    expect(handoff.properties.mode.enum).toEqual(["api", "bulk", "docs", "human", "local"]);
+    expect(handoff.required).toEqual(["mode", "url", "instruction"]);
+  });
+
+  test("a client that shows only text still gets the whole research plan to pass on", async () => {
+    const result = await call("kingdom_research_plan", { question: "Is it open?", facets: ["Is it open now?"], as_of: "2026-12-26" });
+    expect(result.content).toHaveLength(2);
+    const plan = JSON.parse(result.content[1].text);
+    expect(plan).toEqual(result.structuredContent);
+    expect((await call("kingdom_research_check", { plan })).content[0].text).toContain("report is missing");
+  });
+
+  test("a browser may ask permission at every address the door answers", async () => {
+    for (const path of ["/", "/mcp/", "/mcp"]) {
+      const response = await door()(new Request(`http://localhost${path}`, { method: "OPTIONS", headers: { origin: "https://thekingdom.dev" } }));
+      expect(response.status).toBe(204);
+      expect(response.headers.get("access-control-allow-headers")).toContain("mcp-protocol-version");
+    }
+  });
+
   test("a client may be pointed at the bare host or at /mcp/, and may offer a newer version", async () => {
     const init = (version: string) => ({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: version, capabilities: {}, clientInfo: { name: "t", version: "1" } } });
     for (const path of ["/", "/mcp/", "/mcp"]) {
@@ -73,7 +97,8 @@ describe("a tool holds a caller to its published input", () => {
       ["money_convert", { amount_minor: "1.5e9", from: "GBP", to: "USD" }, "amount_minor must match"],
       ["money_assets", { query: "x".repeat(81) }, "query must have 1 to 80"],
       ["money_fees", { chain: "btc", api_key: "secret" }, "unsupported field: api_key"],
-      ["agenttool_listings", { limit: 51 }, "limit must be a whole number from 1 to 50"],
+      ["agenttool_listings", { limit: 201 }, "limit must be a whole number from 1 to 200"],
+      ["kingdom_registry", { include_operator: true }, "unsupported field: include_operator"],
       ["zerone_status", { any: 1 }, "unsupported field: any"],
     ] as const) {
       const result = await call(name, args);
@@ -89,6 +114,20 @@ describe("other services are quoted, not hidden", () => {
     globalThis.fetch = (async () => Response.json({ title: "unknown asset", detail: "'JPY' is not in the registry", next_actions: ["GET /v1/assets"] }, { status: 422 })) as unknown as typeof fetch;
     const result = await call("money_convert", { amount_minor: "100", from: "GBP", to: "JPY" });
     expect(result.content[0].text).toContain("422 unknown asset — 'JPY' is not in the registry — next: GET /v1/assets");
+  });
+
+  test("a money error says which tool here can help", async () => {
+    globalThis.fetch = (async () => Response.json({ title: "unknown asset" }, { status: 422 })) as unknown as typeof fetch;
+    expect((await call("money_convert", { amount_minor: "1", from: "GBP", to: "JPY" })).content[0].text).toContain("money_rate gives the rate for any other currency");
+    expect((await call("money_rate", { base: "GBP", quote: "NGN" })).content[0].text).toContain("about 30 currencies");
+  });
+
+  test("the invitation and the scanner refuse an oversized reply too", async () => {
+    const huge = (async () => new Response(`{"x":"${"y".repeat(MAX_UPSTREAM_BYTES)}"}`, { headers: { "content-type": "application/json" } })) as unknown as typeof fetch;
+    globalThis.fetch = huge;
+    expect((await call("fomo_scan", { text: "hello" })).content[0].text).toContain("larger than");
+    const full = await runInvitation({ choice: "look_only", detail: "full" }, huge) as any;
+    expect(full.sources.every(({ ok, error }: any) => !ok && error.includes("larger than"))).toBe(true);
   });
 
   test("an oversized reply is refused instead of filling memory", async () => {
@@ -108,7 +147,6 @@ describe("the map is for visitors", () => {
     expect(map.services.map(({ id }: any) => id)).toEqual(["site"]);
     expect(map.left_out).toContain("2 household-only rows");
     expect(map.what_this_is).toContain("Yu, a person, and the AI agents he works with");
-    expect((registryMap(rows, true) as any).services).toHaveLength(3);
   });
 
   test("a price or payment address that is no longer in use is not published", () => {
@@ -116,6 +154,8 @@ describe("the map is for visitors", () => {
     expect(publicMoney("PayAI facilitator; payTo CeQqNBX5…")).toBe("PayAI facilitator; payTo CeQqNBX5…");
     expect(publicService({ id: "c", block_max_age_sec: 300, rest_file: "/secret/path" })).toMatchObject({ block_max_age_sec: 300 });
     expect(publicService({ id: "c", rest_file: "/secret/path" })).not.toHaveProperty("rest_file");
+    expect(publicService({ id: "c", expect_type: "application/json", expect_json: { non_empty_array: "a" } }))
+      .toMatchObject({ expect_type: "application/json", expect_json: { non_empty_array: "a" } });
   });
 });
 
@@ -124,9 +164,13 @@ describe("AgentTool's shelf", () => {
   const shelf = { listings: [listing("poem-maker"), listing("e2e-callable"), listing("map-reader", { description: "Reads a map", capability_tags: [] })] };
   test("can be searched, is short by default, and leaves out test rows openly", () => {
     expect(shapeListings(shelf)).toMatchObject({ on_the_shelf: 2, test_listings_left_out: 1, matched: 2, shown: 2 });
+    expect((shapeListings(shelf, { query: "poems art" }) as any).matched).toBe(0); // whole words, not letters inside them
+    expect(shapeListings(shelf, { query: "maps" })).toMatchObject({ matched: 1 });
     expect((shapeListings(shelf, { query: "Poetry page" }) as any).listings.map((l: any) => l.id)).toEqual(["poem-maker"]);
     expect(shapeListings(shelf, { query: "submarine" })).toMatchObject({ matched: 0, shown: 0, listings: [] });
-    expect(shapeListings({ listings: Array.from({ length: 60 }, (_, n) => listing(`p${n}`)) })).toMatchObject({ matched: 60, shown: 10 });
+    expect(shapeListings({ listings: Array.from({ length: 60 }, (_, n) => listing(`p${n}`)) })).toMatchObject({ matched: 60, shown: 10, not_shown: 50, complete: false });
+    expect(shapeListings({ listings: Array.from({ length: 60 }, (_, n) => listing(`p${n}`)) }, { limit: 200 })).toMatchObject({ shown: 60, complete: true });
+    expect((shapeListings({ listings: [listing("long", { description: "word ".repeat(80) })] }) as any).listings[0].description).toEndWith("word…");
     expect(() => shapeListings({ error: "x" })).toThrow("changed shape");
   });
   test("no longer says that wallets can be topped up", () => {
@@ -188,20 +232,54 @@ describe("what the door keeps about visitors", () => {
     expect(networkKey("2001:db8:1:2:aaaa::1")).toBe(networkKey("2001:0db8:0001:0002:bbbb:cccc:dddd:1"));
     expect(networkKey("2001:db8:1:3::1")).not.toBe(networkKey("2001:db8:1:2::1"));
     expect(networkKey("203.0.113.7")).toBe("203.0.113.7");
+    expect(networkKey("::ffff:c633:6401")).not.toBe(networkKey("::ffff:c633:6402"));
+    expect(networkKey("64:ff9b::c633:6401")).not.toBe(networkKey("::1"));
   });
-  test("counts hold totals and program names, never addresses, arguments or paths", async () => {
+  test("one IPv6 network cannot pass the limit by changing addresses", async () => {
+    const handler = createRequestHandler({ limiter: new FixedWindowRateLimiter(3) });
+    const statuses: number[] = [];
+    for (let n = 1; n <= 4; n += 1) statuses.push((await handler(post("/mcp", { jsonrpc: "2.0", id: 1, method: "ping" }, { "fly-client-ip": `2001:db8:1:2::${n}` }))).status);
+    expect(statuses).toEqual([200, 200, 200, 429]);
+  });
+  test("addresses are forgotten once their minute has passed", () => {
+    let now = 0;
+    const limiter = new FixedWindowRateLimiter(60, 60_000, () => now);
+    limiter.take("a"); limiter.take("b");
+    now = 59_999; expect(limiter.sweep()).toBe(2);
+    now = 60_000; expect(limiter.sweep()).toBe(0);
+  });
+  test("counts hold totals and well-known program names, never addresses, arguments, paths or other names", async () => {
     resetMetrics();
-    await handleRequest(post("/mcp", { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "Claude-Code", version: "9" } } }));
-    await handleRequest(post("/mcp", { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "bad\"name\n", version: "9" } } }));
+    const hello = (name: string) => handleRequest(post("/mcp", { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name, version: "9" } } }));
+    for (const name of ["Claude-Code", "mcp-inspector", "yu-laptop", "claude-codex", "bad\"name\n"]) await hello(name);
     await handleRequest(post("/mcp", { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "kingdom_invitation", arguments: { choice: "leave" } } }));
     await handleRequest(new Request("http://localhost/private-diary?name=yu"));
     await handleRequest(new Request("http://localhost/.well-known/oauth-protected-resource"));
     const text = metricsText();
     expect(text).toContain('kingdom_mcp_clients_total{client="claude-code"} 1');
-    expect(text).toContain('kingdom_mcp_clients_total{client="other"} 1');
+    expect(text).toContain('kingdom_mcp_clients_total{client="inspector"} 1');
+    expect(text).toContain('kingdom_mcp_clients_total{client="other"} 3');
     expect(text).toContain('kingdom_mcp_tool_calls_total{tool="kingdom_invitation",outcome="ok"} 1');
     expect(text).toContain('route="/.well-known",method="GET",status="404"} 1');
-    expect(text).not.toMatch(/203\.0\.113|diary|leave|oauth/);
+    expect(text).not.toMatch(/203\.0\.113|diary|leave|oauth|laptop|codex/);
     expect((await createRequestHandler()(new Request("http://localhost/metrics"))).status).toBe(404);
+  });
+});
+
+describe("what is running can be seen", () => {
+  test("health names the version and the registry it was built from", async () => {
+    const health = await (await door()(new Request("http://localhost/health"))).json() as any;
+    expect(health.version).toBe(VERSION);
+    expect(health.registry_commit).toMatch(/^[0-9a-f]{40}$/);
+  });
+  test("two status calls through the door make one round of checks", async () => {
+    let asked = 0;
+    globalThis.fetch = (async () => { asked += 1; return new Response("ok"); }) as unknown as typeof fetch;
+    await Promise.all([call("kingdom_status"), call("kingdom_status")]);
+    const once = asked;
+    await call("kingdom_status");
+    expect(once).toBeGreaterThan(5);
+    expect(once).toBeLessThan(60);
+    expect(asked).toBe(once);
   });
 });
