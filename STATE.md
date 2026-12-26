@@ -8,7 +8,7 @@ runs-on: Fly app kingdom-mcp (https://mcp.thekingdom.dev)
 ## state
 phase: active
 health: ask https://mcp.thekingdom.dev/health, which names the commits it runs
-version: 0.2.0
+version: see server.json, which a test holds to the running code
 freshness: written by an agent 2026-12-26
 
 ## knows

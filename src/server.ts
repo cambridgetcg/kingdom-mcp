@@ -13,7 +13,7 @@ import { RESOURCES, resourceIndex } from "./resources.ts";
 import { MODULE_BRIDGE_PROMPT, moduleBridgePrompt } from "./bridge.ts";
 
 const PORT = Number(process.env.PORT ?? 8080);
-export const VERSION = "0.2.0";
+export const VERSION = "0.2.1";
 export const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"] as const;
 export const MAX_REQUEST_BYTES = 512 * 1024;
 export const DEFAULT_ALLOWED_ORIGINS = new Set([
