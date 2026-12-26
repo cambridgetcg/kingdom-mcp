@@ -604,7 +604,7 @@ describe("kingdom_commons fixed-source and privacy boundaries", () => {
     const result = await runCommons({ need: "guardrail-bundle" }, async () => sourceResponse()) as any;
     expect(result.matches).toEqual([]);
     expect(result.matched_kits).toEqual([briefKit(catalog().kits[0]!, ["osv"])]);
-    expect(result).not.toHaveProperty("no_match");
+    expect(result.no_match).toContain("no single resource did");
   });
 
   test("applies exact filters before ranking and identifies kit resources inside that boundary", async () => {

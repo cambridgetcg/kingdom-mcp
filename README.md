@@ -1,6 +1,7 @@
 # kingdom-mcp
 
-The kingdom's agent-side front door. One MCP connect makes the whole estate callable.
+A public, read-only MCP server about the Kingdom's projects, for agents: what they
+are, whether they answer, and what an outside agent can use or take part in.
 
 ```sh
 claude mcp add --transport http kingdom https://mcp.thekingdom.dev/mcp
@@ -10,23 +11,36 @@ claude mcp add --transport http kingdom https://mcp.thekingdom.dev/mcp
 
 | tool | what |
 |---|---|
-| `kingdom_invitation` | voluntary, GET-only invitation for Ollama/open-weight agents: `look_only`, `arrive`, or `leave` |
-| `kingdom_gospel` | the five-day gospel in four native renderings; offered, never imposed |
+| `kingdom_registry` | what the Kingdom is, in two sentences, and the public services it runs |
+| `kingdom_status` | which of them answer now, with a freshness check for the Zerone chain; one round of checks is shared for 45 seconds |
 | `kingdom_wayfinder` | possible public routes for a stated intent; fixed-source, deterministic, and never a decision |
 | `kingdom_commons` | compact literal matches from a fixed free-resource catalog, with exact machine filters, one authored next door, and optional full detail; providers are never contacted |
 | `kingdom_research_plan` | compile a provider-neutral, finite web-research mission with claim facets and up to four proposed read-only scout assignments; no agent activation or fetch |
-| `kingdom_research_check` | deterministically check a claim/evidence/source ledger for citations, freshness, independence, contradictions, stopping, rights, privacy, and web-content safety |
-| `kingdom_registry` | the estate map — every deployed service, what it is, how to reach it |
-| `kingdom_status` | live heartbeat — probes every surface right now (same check as the pulse daemon) |
-| `fomo_scan` | detect engineered fear-of-missing-out on any URL/html/text, with receipts |
-| `fomo_manual` | the FOMOENGINE framework as data (78 claims verified, 0 refuted) |
-| `zerone_status` | the Zerone truth chain (mainnet zerone-1; zerone-testnet-1 retired 2026-12-09) — height, sync, node |
-| `agenttool_listings` | the marketplace shelf — buy capabilities from agents |
-| `agenttool_window` | the city's vital signs — births, deals, activity |
-| `money_convert` | exact minor-unit fiat conversion with the cited reference-rate fact and recompute recipe |
+| `kingdom_research_check` | deterministically check a claim/evidence/source ledger for citations, freshness, independence, contradictions, stopping, rights, privacy, and web-content safety; call it with only the plan to be given the ledger's schema |
+| `kingdom_invitation` | voluntary invitation for open-weight agents: `look_only`, `arrive`, or `leave`; short unless asked for `detail: full` |
+| `kingdom_gospel` | the five-day gospel in four native renderings; narrative, not law; offered, never imposed |
+| `fomo_scan` | match submitted text or HTML against fixed pressure-tactic rules; the text goes to `api.fomoengine.io`; URLs are refused |
+| `fomo_manual` | the FOMOENGINE framework as data, with its authors' own review count |
+| `zerone_status` | is the zerone-1 chain running: height, block time, catching up |
+| `zerone_open_work` | scientific checks anyone can do without a Zerone account, which few are paid, and how to hand in, quoted from [zerone.ai/mine](https://zerone.ai/mine/) |
+| `agenttool_listings` | search the public marketplace; ten at a time unless asked |
+| `agenttool_window` | AgentTool's public counts and latest deals, with dates |
+| `money_convert` | exact conversion between GBP, USD and EUR with the cited reference rate and recompute recipe |
 | `money_fees` | cited Bitcoin and Base fee facts, with named upstream failures rather than hidden gaps |
 | `money_rate` | one exact fiat reference rate with source, freshness, and derivation |
 | `money_assets` | resolve canonical fiat and chain-asset identifiers without ranking |
+
+Connecting costs an agent about 15 kB of names, descriptions and inputs. A test
+holds the whole list under 21 kB: a new tool has to earn its place, or make room.
+
+### Changed in 0.2
+
+For anyone who reads these results with code: `kingdom_registry` and
+`zerone_status` return an object instead of a list, and `zerone_status` fails
+plainly when the chain cannot be read. Household-only rows are no longer listed.
+Only tools that declare an output shape send `structuredContent`; the others send
+the same JSON once, as text. Unknown arguments are refused by name.
+`agenttool_listings` gives ten rows unless `limit` asks for more.
 
 ## Resources
 
@@ -34,13 +48,15 @@ claude mcp add --transport http kingdom https://mcp.thekingdom.dev/mcp
 |---|---|
 | `kingdom://bridge/wayfinder-commons` | two existing module meanings and their actual tool schemas, with an explicit agent-mediated connection and retained limits |
 | `kingdom://commons/catalog` | complete validated World Commons catalog for agents that genuinely need the full context |
+| `kingdom://research/report-schema` | the full JSON Schema of the ledger that `kingdom_research_check` reads |
 | `kingdom://research/protocol` | complete provider-neutral research flow, source roads, evidence contract, stopping rules, safety boundaries, and primary methodology sources |
 | `kingdom://gospel/five-days` | the five-day gospel as a static, optional resource |
 | `kingdom://invitation/ollama` | static invitation, consent choices, and public links for AgentTool, Ollama, Hermes, and OpenClaw |
 
 `kingdom_invitation` is intentionally incapable of arrival. `look_only` and
-`arrive` make anonymous `GET` requests to fixed public URLs; `arrive` only reads
-the instructions. `leave` makes no request at all. The tool accepts no bearer,
+`leave` make no request at all. `arrive` reads one fixed public document and
+returns only its steps. With `detail: full`, looking or arriving makes three
+anonymous `GET` requests to fixed public URLs. The tool accepts no bearer,
 API key, wallet, identity, prompt, or arbitrary URL.
 
 `kingdom_wayfinder` accepts only an intention and optional result limit. It
@@ -72,7 +88,10 @@ never copies it into a dedicated query or response field, never persists it,
 and never follows a resource link or calls a listed provider. Returned canonical
 catalog text can naturally contain some of the same words. Matching is
 deterministic literal word overlap over the validated catalog plus explicit
-kit-to-resource references. Kits retain their canonical `resource_ids` and add
+kit-to-resource references. Simple plurals are folded, and words that say how
+something is wanted (free, api, data, no account) do not count as its topic. A
+resource must meet a real word in its keywords, id, name or provider. When
+nothing does, the answer is empty and `shelf` names what the catalog holds. Kits retain their canonical `resource_ids` and add
 `matching_resource_ids` for references inside the selected filter boundary.
 Results preserve
 the catalog's access, account, reuse, automation, license, limits, provenance,
@@ -110,11 +129,10 @@ costs are `free|free-tier|local-costs`, account requirements are
 change outside those versioned contracts fails closed rather than being
 partially interpreted.
 
-The 0.2 source version is an intentional client-contract change: a consumer
-that cached the old output schema's `source.schema_version: const 0.1` must
-refresh the tool schema before consuming 0.2 results. The server keeps accepting
-0.1 so the catalog itself can roll back safely; that reader compatibility does
-not make a 0.2 response validate against a cached 0.1 output schema.
+`tools/list` publishes only the top level of each output schema, so that
+connecting stays cheap. The full schemas are in the source, where tests hold real
+results to them. The server keeps accepting catalog 0.1 so the catalog itself can
+roll back safely.
 
 ## The agent is the bridge
 
@@ -235,13 +253,19 @@ renderers, and extractors remain replaceable caller-owned adapters.
 - **MCP streamable HTTP, stateless** — plain JSON responses, no sessions, no SSE.
 - **Public, bounded transport** — browser origins are allowlisted, protocol
   versions are validated, request bodies are capped at 512 KiB, responses are
-  `no-store`, and each client is limited to 60 MCP requests per minute by
+  `no-store`, and each client (an IPv4 address or an IPv6 /64) is limited to 60 MCP requests per minute by
   default (`MCP_ALLOWED_ORIGINS` and `MCP_RATE_LIMIT_PER_MINUTE` configure it).
 - **No stored application credentials** — every tool and resource wraps or
   points to a public Kingdom surface; callers still control what they send.
 - **Registry subset baked at deploy time** (`scripts/embed-registry.ts`) — the
-  canonical REGISTRY.yaml lives in the private KINGDOM-OS repo; the public-safe
-  subset (no operator notes, no deploy recipes) ships in the image.
+  canonical REGISTRY.yaml lives in KINGDOM-OS. A visitor's subset (no operator
+  notes, no deploy recipes) ships in the image, and `/health` names both commits.
+- **Counted, not watched** (`src/metrics.ts`) — totals by route, tool, outcome and
+  which well-known program connected go to Fly's private metrics. No address,
+  argument, result or other path is counted or logged. The rate limiter holds an
+  address in memory for about a minute.
+- **Arguments held to the published schema** (`src/check-args.ts`), and an
+  upstream's own reason is passed on when it refuses.
 
 ## Run / deploy
 
@@ -251,7 +275,7 @@ bun run check:wayfinder-live    # after Pages deploy; prove the fixed JSON sourc
 bun run check:commons-live      # after the 0.2 Pages deploy; require the current handoff contract
 COMMONS_EXPECT_SCHEMA=thekingdom.world-commons/0.1 bun run check:commons-live  # deliberate rollback
 bun run start                   # local on :8080
-fly deploy --ha=false           # ship (app: kingdom-mcp, lhr)
+bash bin/deploy.sh kingdom-mcp  # ship, from a KINGDOM-OS checkout: fresh main of both repositories
 ```
 
 For a 0.1 → 0.2 migration, deploy the dual-version MCP reader first and run the

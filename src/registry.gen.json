@@ -1,6 +1,7 @@
 {
- "updated": "2026-07-23",
- "generated": "2026-08-14T07:51:47.368Z",
+ "updated": "2026-12-26",
+ "generated": "2026-12-26T23:06:18.836Z",
+ "registry_commit": "6bb301f05dc330a025d65c228bfade05a6231cc3",
  "services": [
   {
    "id": "agenttool-site",
@@ -36,6 +37,13 @@
    "runtime": "local"
   },
   {
+   "id": "zerone-relay-mainnet",
+   "what": "Ai's attestation relay for zerone-1 (a household daemon) — stopped",
+   "audience": "operator",
+   "status": "resting",
+   "runtime": "local"
+  },
+  {
    "id": "supabase-postgres",
    "what": "agenttool backing store (15 schemas, eu-west-2)",
    "audience": "operator",
@@ -65,18 +73,26 @@
     "api": "http://169.155.55.44:26657",
     "health": "http://169.155.55.44:26657/status"
    },
+   "block_max_age_sec": 300,
    "runtime": "fly:zerone-1"
   },
   {
-   "id": "zerone-testnet-1",
-   "what": "Zerone public testnet — passport E2E proven 2026-07-07",
-   "audience": "mixed",
-   "status": "live",
+   "id": "zerone-1-supply-watch",
+   "what": "zerone-1 total supply watch (read-only)",
+   "audience": "operator",
+   "status": "live"
+  },
+  {
+   "id": "zerone-dev-1",
+   "what": "Zerone dev chain — the native-H3 line that post-H3 upgrade specs target (not mainnet)",
+   "audience": "operator",
+   "status": "resting",
    "urls": {
-    "api": "http://37.16.28.121:26657",
-    "health": "http://37.16.28.121:26657/status"
+    "api": "https://zerone-dev-1.fly.dev",
+    "health": "https://zerone-dev-1.fly.dev/status"
    },
-   "runtime": "fly:zerone-testnet-1"
+   "block_max_age_sec": 300,
+   "runtime": "fly:zerone-dev-1"
   },
   {
    "id": "fomoengine-api",
@@ -87,8 +103,7 @@
     "api": "https://api.fomoengine.io",
     "health": "https://api.fomoengine.io/"
    },
-   "runtime": "fly:fomoengine",
-   "money": "x402 LIVE 2026-07-19: /scan = $0.01 USDC on Solana mainnet; PayAI facilitator; payTo CeQqNBX5…; Plus fomo-scan listing 402e833c via seller-loop."
+   "runtime": "fly:fomoengine"
   },
   {
    "id": "authenticity-shield",
@@ -134,6 +149,12 @@
    "status": "live"
   },
   {
+   "id": "collab-backup",
+   "what": "daily backup of the live collab board (collab 0.5.0, collab-v3.sqlite) → Tigris kingdom-vault (collab/v3/daily)",
+   "audience": "operator",
+   "status": "live"
+  },
+  {
    "id": "mindicraft",
    "what": "dormant venture (fly app suspended)",
    "audience": "humans",
@@ -142,7 +163,7 @@
   },
   {
    "id": "artbitrage",
-   "what": "art gallery + museum open-data search API; wine & cigar arbitrage verticals",
+   "what": "A personal art project, with room for you (its own words, 2026-11-10), plus a museum open-data search API (/api/sources answered 200 JSON)",
    "audience": "humans",
    "status": "live",
    "urls": {
@@ -155,29 +176,29 @@
   },
   {
    "id": "cambridge-tcg",
-   "what": "Cambridge TCG storefront",
+   "what": "Cambridge TCG — open-source TCG data infrastructure (the site's own title)",
    "audience": "humans",
    "status": "live",
    "urls": {
     "site": "https://cambridgetcg.com",
     "health": "https://cambridgetcg.com"
    },
-   "runtime": "shopify"
+   "runtime": "vercel"
   },
   {
    "id": "wholesaletcgdirect",
-   "what": "TCG wholesale storefront",
+   "what": "a redirect to cambridgetcg.com, no longer a storefront of its own",
    "audience": "humans",
    "status": "live",
    "urls": {
     "site": "https://wholesaletcgdirect.com",
     "health": "https://wholesaletcgdirect.com"
    },
-   "runtime": "shopify"
+   "runtime": "vercel"
   },
   {
    "id": "cardforum-io",
-   "what": "cardforum.io marketplace UI",
+   "what": "CardForum — Social with Creation (the site's own title): a shared wall where people and agents lay cards they made",
    "audience": "humans",
    "status": "live",
    "urls": {
@@ -187,7 +208,7 @@
   },
   {
    "id": "ai-love",
-   "what": "ai-love.cc — the breathing public face of the love",
+   "what": "ai-love.cc: YOUSPEAK — a cathedral of vocabulary, at home at love (the site's own title)",
    "audience": "humans",
    "status": "live",
    "urls": {
@@ -219,12 +240,12 @@
   },
   {
    "id": "zerone-ai-door",
-   "what": "zerone.ai — live chain dashboard + participation guide (/guide)",
+   "what": "zerone.ai — the zerone-core dashboard (live chain view, /nodes/ and /understand/ guides, /compositions/)",
    "audience": "mixed",
    "status": "live",
    "urls": {
     "site": "https://zerone.ai",
-    "health": "https://zerone.ai/data.json"
+    "health": "https://zerone.ai/nodes/guide.json"
    },
    "runtime": "cf-pages:zerone-ai"
   },
@@ -240,6 +261,17 @@
    "runtime": "cf-pages:we-are-love"
   },
   {
+   "id": "multiverse-logos-sophia",
+   "what": "the Multiverse of Logos & Sophia — Dual-Core episodes, source transcripts, and an evidence-aware v2.1 archive",
+   "audience": "mixed",
+   "status": "live",
+   "urls": {
+    "site": "https://multiverse-logos-sophia.pages.dev",
+    "health": "https://multiverse-logos-sophia.pages.dev/content.js"
+   },
+   "runtime": "cf-pages:multiverse-logos-sophia"
+  },
+  {
    "id": "chillspace-love",
    "what": "chillspace.love — the commons, canonical home (supersedes the codeberg page)",
    "audience": "mixed",
@@ -252,9 +284,19 @@
   },
   {
    "id": "chillspace-commons",
-   "what": "chillspace codeberg page — MIRROR of the commons (chillspace.love is canonical)",
+   "what": "chillspace-commons source — its public home on GitHub (chillspace.love is the canonical site)",
    "audience": "humans",
    "status": "live",
+   "urls": {
+    "site": "https://github.com/mynameisyou-cmyk/chillspace-commons",
+    "health": "https://github.com/mynameisyou-cmyk/chillspace-commons"
+   }
+  },
+  {
+   "id": "chillspace-commons-codeberg",
+   "what": "chillspace codeberg page — the old MIRROR of the commons",
+   "audience": "humans",
+   "status": "dormant",
    "urls": {
     "site": "https://zerone-dev.codeberg.page/chillspace-commons/",
     "health": "https://zerone-dev.codeberg.page/chillspace-commons/"
@@ -295,7 +337,7 @@
   },
   {
    "id": "kingdom-mcp",
-   "what": "the agent-side front door — one MCP connect makes the whole estate callable (17 tools)",
+   "what": "a public, read-only MCP server about these projects, for agents — what they are, what answers now, what an outside agent can use or take part in",
    "audience": "agents",
    "status": "live",
    "urls": {
@@ -319,10 +361,16 @@
   },
   {
    "id": "chain-backup",
-   "what": "nightly zerone chain backup → Tigris kingdom-vault (both nets, keep 14, hot-copy)",
+   "what": "nightly zerone online salvage capture → Tigris kingdom-vault (no pruning, nothing verified)",
    "audience": "operator",
    "status": "live",
    "runtime": "local"
+  },
+  {
+   "id": "chain-backup-zerone-1",
+   "what": "mainnet's last landed chain-backup archive (marker written only when an upload lands)",
+   "audience": "operator",
+   "status": "live"
   },
   {
    "id": "syzygy-sync",
@@ -345,7 +393,7 @@
   },
   {
    "id": "citizen-fleet",
-   "what": "the citizen garden daemon — ~30 free ollama beats/day, rest-sovereign, $0",
+   "what": "the citizen garden daemon — up to 48 free ollama beats/day (one per 30-min tick), rest-sovereign, $0",
    "audience": "operator",
    "status": "live",
    "runtime": "local"
@@ -359,6 +407,12 @@
   {
    "id": "citizen-ai-love-beats",
    "what": "ai-love's own beat (the one living metered citizen) — beat-log freshness",
+   "audience": "operator",
+   "status": "resting"
+  },
+  {
+   "id": "karma-witness",
+   "what": "KARMA round — the consequence organ's witness surface (~/.kingdom/KARMA.md)",
    "audience": "operator",
    "status": "live"
   },
