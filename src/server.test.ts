@@ -3,6 +3,8 @@ import {
   createRequestHandler,
   FixedWindowRateLimiter,
   MAX_REQUEST_BYTES,
+  networkKey,
+  VERSION,
 } from "./server.ts";
 import { TOOLS } from "./tools.ts";
 
@@ -203,7 +205,8 @@ describe("MCP transport boundaries", () => {
       params: { name: "kingdom_invitation", arguments: { choice: "leave" } },
     }));
     const callBody = await called.json() as any;
-    expect(callBody.result.structuredContent).toMatchObject({ choice: "leave", status: "declined" });
+    // No declared shape, so the JSON travels once, as text.
+    expect(callBody.result.structuredContent).toBeUndefined();
     expect(JSON.parse(callBody.result.content[0].text)).toMatchObject({ choice: "leave", status: "declined" });
   });
 
@@ -219,11 +222,11 @@ describe("MCP transport boundaries", () => {
       },
     }));
     const body = await response.json() as any;
-    expect(body.result.instructions).toContain("kingdom_commons returns compact matches from one fixed, verified public catalog");
-    expect(body.result.instructions).toContain("authored handoff is a proposed next door");
+    expect(body.result.instructions).toContain("kingdom_commons finds free outside resources in one fixed, dated catalog without contacting them");
+    expect(body.result.instructions).toContain("its handoff is a proposed next door");
     expect(body.result.instructions).toContain("never authorization or permission");
     expect(body.result.instructions).toContain("kingdom://commons/catalog");
-    expect(body.result.instructions).toContain("kingdom_research_plan compiles a bounded provider-neutral web-research mission but does not activate agents or fetch");
+    expect(body.result.instructions).toContain("kingdom_research_plan compiles a bounded web-research mission but does not activate agents or fetch");
     expect(body.result.instructions).toContain("kingdom_research_check checks the resulting claim ledger without claiming factual proof");
     expect(body.result.instructions).toContain("kingdom://research/protocol");
   });
@@ -268,7 +271,7 @@ describe("plain-text discovery routes", () => {
     const response = await handler()(new Request("http://localhost/health"));
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("application/json; charset=utf-8");
-    expect(await response.json()).toEqual({ ok: true, tools: TOOLS.length });
+    expect(await response.json()).toMatchObject({ ok: true, tools: TOOLS.length, version: VERSION, registry_updated: expect.any(String) });
   });
 
   test("serves robots.txt as a text/plain crawler welcome", async () => {

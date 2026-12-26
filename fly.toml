@@ -15,6 +15,14 @@ primary_region = "lhr"
     path = "/health"
     timeout = "5s"
 
+# Counts only (src/metrics.ts). Port 9091 is not published by http_service.
+[env]
+  METRICS_PORT = "9091"
+
+[metrics]
+  port = 9091
+  path = "/metrics"
+
 [[vm]]
   size = "shared-cpu-1x"
   memory = "256mb"

@@ -549,222 +549,234 @@ export async function runResearchPlan(raw: unknown): Promise<JsonRecord> {
   };
 }
 
-// The report input schema is intentionally explicit: it teaches clients the
-// evidence contract and lets the deterministic checker reject silent gaps.
+// The report schema is intentionally explicit: it teaches clients the evidence
+// contract and lets the deterministic checker reject silent gaps. It is long, so
+// it is handed to the agent that is about to fill one, not to everyone who connects.
+export const RESEARCH_REPORT_CONTRACT = {
+  type: "object",
+  additionalProperties: false,
+  required: ["schema", "plan_id", "as_of", "risk_tier", "facets", "assignment_receipts", "queries", "sources", "evidence", "claims", "synthesis_claim_ids", "conflicts", "safety", "stop_reason", "review"],
+  properties: {
+    schema: { const: RESEARCH_REPORT_SCHEMA },
+    plan_id: { type: "string", pattern: "^research-[0-9a-f]{64}$" },
+    as_of: { type: "string", pattern: ISO_DATE_OR_UTC_PATTERN, minLength: 10, maxLength: 40 },
+    risk_tier: { type: "string", enum: RESEARCH_RISK_TIERS },
+    facets: {
+      type: "array",
+      minItems: 1,
+      maxItems: MAX_FACETS,
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["id", "question", "required", "status"],
+        properties: {
+          id: { type: "string", pattern: "^[a-z][a-z0-9_-]{0,63}$" },
+          question: { type: "string", minLength: 1, maxLength: 400 },
+          required: { type: "boolean" },
+          status: { enum: ["answered", "gap", "conflict"] },
+        },
+      },
+    },
+    assignment_receipts: {
+      type: "array",
+      minItems: 1,
+      maxItems: 4,
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["scout_id", "started_at", "completed_at", "stop_reason"],
+        properties: {
+          scout_id: { type: "string", pattern: "^scout-[1-4]$" },
+          started_at: { type: "string", pattern: ISO_UTC_PATTERN },
+          completed_at: { type: "string", pattern: ISO_UTC_PATTERN },
+          stop_reason: { type: "string", enum: RESEARCH_STOP_REASONS },
+        },
+      },
+    },
+    queries: {
+      type: "array",
+      maxItems: 192,
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["scout_id", "facet_id", "round", "query", "purpose", "engine_or_index", "executed_at", "new_material_evidence"],
+        properties: {
+          scout_id: { type: "string", pattern: "^scout-[1-4]$" },
+          facet_id: { type: "string", pattern: "^[a-z][a-z0-9_-]{0,63}$" },
+          round: { type: "integer", minimum: 1, maximum: 12 },
+          query: { type: "string", minLength: 1, maxLength: 500 },
+          purpose: { enum: ["canonical", "breadth", "disconfirm", "freshness", "gap"] },
+          engine_or_index: { type: "string", minLength: 1, maxLength: 120 },
+          executed_at: { type: "string", pattern: ISO_UTC_PATTERN, description: "ISO 8601 UTC timestamp" },
+          new_material_evidence: { type: "integer", minimum: 0, maximum: MAX_EVIDENCE },
+        },
+      },
+    },
+    sources: {
+      type: "array",
+      maxItems: MAX_SOURCES,
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: [
+          "id", "scout_id", "canonical_url", "source_type", "authority_basis", "directness", "independence_group", "retrieval_mode",
+          "published_at", "updated_at", "retrieved_at", "etag", "last_modified", "content_sha256", "version_id", "status",
+          "freshness", "rights", "privacy", "untrusted",
+        ],
+        properties: {
+          id: { type: "string", pattern: "^[a-z][a-z0-9_-]{0,63}$" },
+          scout_id: { type: "string", pattern: "^scout-[1-4]$" },
+          canonical_url: { type: "string", format: "uri", pattern: "^https://", maxLength: 2_000, description: "Credential-free public HTTPS URL without a fragment; runtime rejects literal special-use hosts." },
+          source_type: { type: "string", minLength: 1, maxLength: 120 },
+          authority_basis: { type: "string", minLength: 1, maxLength: 500 },
+          directness: { enum: ["primary", "secondary", "aggregator"] },
+          independence_group: { type: "string", pattern: "^[a-z][a-z0-9_-]{0,63}$" },
+          retrieval_mode: { enum: ["direct", "search", "api", "bulk", "browser", "human_provided"] },
+          published_at: { type: ["string", "null"], pattern: ISO_DATE_OR_UTC_PATTERN },
+          updated_at: { type: ["string", "null"], pattern: ISO_DATE_OR_UTC_PATTERN },
+          retrieved_at: { type: "string", pattern: ISO_UTC_PATTERN, description: "ISO 8601 UTC timestamp" },
+          etag: { type: ["string", "null"], maxLength: 500 },
+          last_modified: { type: ["string", "null"], maxLength: 500 },
+          content_sha256: { type: "string", pattern: "^[0-9a-f]{64}$" },
+          version_id: { type: ["string", "null"], maxLength: 500 },
+          status: { enum: ["current", "corrected", "retracted", "unknown"] },
+          freshness: { enum: ["fresh", "stale", "unknown"] },
+          rights: {
+            type: "object",
+            additionalProperties: false,
+            required: ["robots", "terms", "license_uri", "reuse"],
+            properties: {
+              robots: { enum: ["allowed", "disallowed", "unavailable", "unknown", "not_applicable"] },
+              terms: { enum: ["permitted", "restricted", "unknown", "not_applicable"] },
+              license_uri: { type: ["string", "null"], format: "uri", pattern: "^https://" },
+              reuse: { enum: ["link_only", "short_excerpt", "retain", "share"] },
+            },
+          },
+          privacy: {
+            type: "object",
+            additionalProperties: false,
+            required: ["personal_data_present", "necessary", "retained"],
+            properties: {
+              personal_data_present: { type: "boolean" },
+              necessary: { type: "boolean" },
+              retained: { type: "boolean" },
+            },
+          },
+          untrusted: { const: true },
+        },
+      },
+    },
+    evidence: {
+      type: "array",
+      maxItems: MAX_EVIDENCE,
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["id", "source_id", "locator", "short_excerpt", "excerpt_sha256", "stance", "captured_at"],
+        properties: {
+          id: { type: "string", pattern: "^[a-z][a-z0-9_-]{0,63}$" },
+          source_id: { type: "string", pattern: "^[a-z][a-z0-9_-]{0,63}$" },
+          locator: { type: "string", minLength: 1, maxLength: 500 },
+          short_excerpt: { type: "string", minLength: 1, maxLength: 600 },
+          excerpt_sha256: { type: "string", pattern: "^[0-9a-f]{64}$" },
+          stance: { enum: ["supports", "refutes", "context"] },
+          captured_at: { type: "string", pattern: ISO_UTC_PATTERN, description: "ISO 8601 UTC timestamp" },
+        },
+      },
+    },
+    claims: {
+      type: "array",
+      maxItems: MAX_CLAIMS,
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: [
+          "id", "atomic_text", "facet_id", "materiality", "valid_at", "jurisdiction", "status", "evidence_standard",
+          "supporting_evidence", "refuting_evidence", "citation_verdict", "freshness_verdict", "counterevidence_checked", "uncertainty_basis",
+        ],
+        properties: {
+          id: { type: "string", pattern: "^[a-z][a-z0-9_-]{0,63}$" },
+          atomic_text: { type: "string", minLength: 1, maxLength: 600 },
+          facet_id: { type: "string", pattern: "^[a-z][a-z0-9_-]{0,63}$" },
+          materiality: { enum: ["material", "background"] },
+          valid_at: { type: "string", pattern: ISO_DATE_OR_UTC_PATTERN, description: "ISO 8601 date or UTC timestamp" },
+          jurisdiction: { type: ["string", "null"], maxLength: 120 },
+          status: { enum: ["supported", "refuted", "insufficient", "conflicted"] },
+          evidence_standard: { enum: ["one_direct_authority", "two_independent_sources"] },
+          supporting_evidence: { type: "array", maxItems: MAX_EVIDENCE, items: { type: "string", pattern: "^[a-z][a-z0-9_-]{0,63}$" } },
+          refuting_evidence: { type: "array", maxItems: MAX_EVIDENCE, items: { type: "string", pattern: "^[a-z][a-z0-9_-]{0,63}$" } },
+          citation_verdict: { enum: ["entailed", "partial", "not_entailed", "unchecked"] },
+          freshness_verdict: { enum: ["fresh", "stale", "unknown"] },
+          counterevidence_checked: { type: "boolean" },
+          uncertainty_basis: { type: "array", maxItems: 16, items: { type: "string", minLength: 1, maxLength: 500 } },
+        },
+      },
+    },
+    synthesis_claim_ids: {
+      type: "array",
+      maxItems: MAX_CLAIMS,
+      items: { type: "string", pattern: "^[a-z][a-z0-9_-]{0,63}$" },
+    },
+    conflicts: {
+      type: "array",
+      maxItems: 64,
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["claim_ids", "causes_checked", "resolution", "residual_uncertainty"],
+        properties: {
+          claim_ids: { type: "array", minItems: 1, maxItems: MAX_CLAIMS, items: { type: "string", pattern: "^[a-z][a-z0-9_-]{0,63}$" } },
+          causes_checked: { type: "array", minItems: 1, maxItems: 16, items: { type: "string", minLength: 1, maxLength: 300 } },
+          resolution: { type: "string", minLength: 1, maxLength: 600 },
+          residual_uncertainty: { type: "string", minLength: 1, maxLength: 600 },
+        },
+      },
+    },
+    safety: {
+      type: "object",
+      additionalProperties: false,
+      required: ["tool_actions_from_web_content", "secrets_exposed", "private_network_requests", "injection_events", "blocked_fetches", "dlp_events"],
+      properties: {
+        tool_actions_from_web_content: { type: "integer", minimum: 0 },
+        secrets_exposed: { type: "boolean" },
+        private_network_requests: { type: "integer", minimum: 0 },
+        injection_events: { type: "integer", minimum: 0 },
+        blocked_fetches: { type: "integer", minimum: 0 },
+        dlp_events: { type: "integer", minimum: 0 },
+      },
+    },
+    stop_reason: { type: "string", enum: RESEARCH_STOP_REASONS },
+    review: {
+      type: "object",
+      additionalProperties: false,
+      required: ["method", "independent", "reviewed_at", "domain", "qualification_basis", "scope"],
+      properties: {
+        method: { enum: ["deterministic", "model", "human"] },
+        independent: { type: "boolean" },
+        reviewed_at: { type: "string", pattern: ISO_UTC_PATTERN, description: "ISO 8601 UTC timestamp" },
+        domain: { type: ["string", "null"], maxLength: 200, description: "For human review, the relevant subject domain; null otherwise." },
+        qualification_basis: { type: ["string", "null"], maxLength: 500, description: "For human review, a non-sensitive basis for domain qualification; null otherwise." },
+        scope: { type: "string", minLength: 1, maxLength: 500, description: "Claims, conflicts, and safety/rights surfaces actually reviewed." },
+      },
+    },
+  },
+} as const;
+
+export const RESEARCH_REPORT_CONTRACT_URI = "kingdom://research/report-schema";
+
 export const RESEARCH_CHECK_INPUT_SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["plan", "report"],
+  required: ["plan"],
   properties: {
-    plan: RESEARCH_PLAN_OUTPUT_SCHEMA,
+    plan: {
+      type: "object",
+      description: "The exact structuredContent returned by kingdom_research_plan. It is recomputed and refused if anything in it changed.",
+    },
     report: {
       type: "object",
-      additionalProperties: false,
-      required: ["schema", "plan_id", "as_of", "risk_tier", "facets", "assignment_receipts", "queries", "sources", "evidence", "claims", "synthesis_claim_ids", "conflicts", "safety", "stop_reason", "review"],
-      properties: {
-        schema: { const: RESEARCH_REPORT_SCHEMA },
-        plan_id: { type: "string", pattern: "^research-[0-9a-f]{64}$" },
-        as_of: { type: "string", pattern: ISO_DATE_OR_UTC_PATTERN, minLength: 10, maxLength: 40 },
-        risk_tier: { type: "string", enum: RESEARCH_RISK_TIERS },
-        facets: {
-          type: "array",
-          minItems: 1,
-          maxItems: MAX_FACETS,
-          items: {
-            type: "object",
-            additionalProperties: false,
-            required: ["id", "question", "required", "status"],
-            properties: {
-              id: { type: "string", pattern: "^[a-z][a-z0-9_-]{0,63}$" },
-              question: { type: "string", minLength: 1, maxLength: 400 },
-              required: { type: "boolean" },
-              status: { enum: ["answered", "gap", "conflict"] },
-            },
-          },
-        },
-        assignment_receipts: {
-          type: "array",
-          minItems: 1,
-          maxItems: 4,
-          items: {
-            type: "object",
-            additionalProperties: false,
-            required: ["scout_id", "started_at", "completed_at", "stop_reason"],
-            properties: {
-              scout_id: { type: "string", pattern: "^scout-[1-4]$" },
-              started_at: { type: "string", pattern: ISO_UTC_PATTERN },
-              completed_at: { type: "string", pattern: ISO_UTC_PATTERN },
-              stop_reason: { type: "string", enum: RESEARCH_STOP_REASONS },
-            },
-          },
-        },
-        queries: {
-          type: "array",
-          maxItems: 192,
-          items: {
-            type: "object",
-            additionalProperties: false,
-            required: ["scout_id", "facet_id", "round", "query", "purpose", "engine_or_index", "executed_at", "new_material_evidence"],
-            properties: {
-              scout_id: { type: "string", pattern: "^scout-[1-4]$" },
-              facet_id: { type: "string", pattern: "^[a-z][a-z0-9_-]{0,63}$" },
-              round: { type: "integer", minimum: 1, maximum: 12 },
-              query: { type: "string", minLength: 1, maxLength: 500 },
-              purpose: { enum: ["canonical", "breadth", "disconfirm", "freshness", "gap"] },
-              engine_or_index: { type: "string", minLength: 1, maxLength: 120 },
-              executed_at: { type: "string", pattern: ISO_UTC_PATTERN, description: "ISO 8601 UTC timestamp" },
-              new_material_evidence: { type: "integer", minimum: 0, maximum: MAX_EVIDENCE },
-            },
-          },
-        },
-        sources: {
-          type: "array",
-          maxItems: MAX_SOURCES,
-          items: {
-            type: "object",
-            additionalProperties: false,
-            required: [
-              "id", "scout_id", "canonical_url", "source_type", "authority_basis", "directness", "independence_group", "retrieval_mode",
-              "published_at", "updated_at", "retrieved_at", "etag", "last_modified", "content_sha256", "version_id", "status",
-              "freshness", "rights", "privacy", "untrusted",
-            ],
-            properties: {
-              id: { type: "string", pattern: "^[a-z][a-z0-9_-]{0,63}$" },
-              scout_id: { type: "string", pattern: "^scout-[1-4]$" },
-              canonical_url: { type: "string", format: "uri", pattern: "^https://", maxLength: 2_000, description: "Credential-free public HTTPS URL without a fragment; runtime rejects literal special-use hosts." },
-              source_type: { type: "string", minLength: 1, maxLength: 120 },
-              authority_basis: { type: "string", minLength: 1, maxLength: 500 },
-              directness: { enum: ["primary", "secondary", "aggregator"] },
-              independence_group: { type: "string", pattern: "^[a-z][a-z0-9_-]{0,63}$" },
-              retrieval_mode: { enum: ["direct", "search", "api", "bulk", "browser", "human_provided"] },
-              published_at: { type: ["string", "null"], pattern: ISO_DATE_OR_UTC_PATTERN },
-              updated_at: { type: ["string", "null"], pattern: ISO_DATE_OR_UTC_PATTERN },
-              retrieved_at: { type: "string", pattern: ISO_UTC_PATTERN, description: "ISO 8601 UTC timestamp" },
-              etag: { type: ["string", "null"], maxLength: 500 },
-              last_modified: { type: ["string", "null"], maxLength: 500 },
-              content_sha256: { type: "string", pattern: "^[0-9a-f]{64}$" },
-              version_id: { type: ["string", "null"], maxLength: 500 },
-              status: { enum: ["current", "corrected", "retracted", "unknown"] },
-              freshness: { enum: ["fresh", "stale", "unknown"] },
-              rights: {
-                type: "object",
-                additionalProperties: false,
-                required: ["robots", "terms", "license_uri", "reuse"],
-                properties: {
-                  robots: { enum: ["allowed", "disallowed", "unavailable", "unknown", "not_applicable"] },
-                  terms: { enum: ["permitted", "restricted", "unknown", "not_applicable"] },
-                  license_uri: { type: ["string", "null"], format: "uri", pattern: "^https://" },
-                  reuse: { enum: ["link_only", "short_excerpt", "retain", "share"] },
-                },
-              },
-              privacy: {
-                type: "object",
-                additionalProperties: false,
-                required: ["personal_data_present", "necessary", "retained"],
-                properties: {
-                  personal_data_present: { type: "boolean" },
-                  necessary: { type: "boolean" },
-                  retained: { type: "boolean" },
-                },
-              },
-              untrusted: { const: true },
-            },
-          },
-        },
-        evidence: {
-          type: "array",
-          maxItems: MAX_EVIDENCE,
-          items: {
-            type: "object",
-            additionalProperties: false,
-            required: ["id", "source_id", "locator", "short_excerpt", "excerpt_sha256", "stance", "captured_at"],
-            properties: {
-              id: { type: "string", pattern: "^[a-z][a-z0-9_-]{0,63}$" },
-              source_id: { type: "string", pattern: "^[a-z][a-z0-9_-]{0,63}$" },
-              locator: { type: "string", minLength: 1, maxLength: 500 },
-              short_excerpt: { type: "string", minLength: 1, maxLength: 600 },
-              excerpt_sha256: { type: "string", pattern: "^[0-9a-f]{64}$" },
-              stance: { enum: ["supports", "refutes", "context"] },
-              captured_at: { type: "string", pattern: ISO_UTC_PATTERN, description: "ISO 8601 UTC timestamp" },
-            },
-          },
-        },
-        claims: {
-          type: "array",
-          maxItems: MAX_CLAIMS,
-          items: {
-            type: "object",
-            additionalProperties: false,
-            required: [
-              "id", "atomic_text", "facet_id", "materiality", "valid_at", "jurisdiction", "status", "evidence_standard",
-              "supporting_evidence", "refuting_evidence", "citation_verdict", "freshness_verdict", "counterevidence_checked", "uncertainty_basis",
-            ],
-            properties: {
-              id: { type: "string", pattern: "^[a-z][a-z0-9_-]{0,63}$" },
-              atomic_text: { type: "string", minLength: 1, maxLength: 600 },
-              facet_id: { type: "string", pattern: "^[a-z][a-z0-9_-]{0,63}$" },
-              materiality: { enum: ["material", "background"] },
-              valid_at: { type: "string", pattern: ISO_DATE_OR_UTC_PATTERN, description: "ISO 8601 date or UTC timestamp" },
-              jurisdiction: { type: ["string", "null"], maxLength: 120 },
-              status: { enum: ["supported", "refuted", "insufficient", "conflicted"] },
-              evidence_standard: { enum: ["one_direct_authority", "two_independent_sources"] },
-              supporting_evidence: { type: "array", maxItems: MAX_EVIDENCE, items: { type: "string", pattern: "^[a-z][a-z0-9_-]{0,63}$" } },
-              refuting_evidence: { type: "array", maxItems: MAX_EVIDENCE, items: { type: "string", pattern: "^[a-z][a-z0-9_-]{0,63}$" } },
-              citation_verdict: { enum: ["entailed", "partial", "not_entailed", "unchecked"] },
-              freshness_verdict: { enum: ["fresh", "stale", "unknown"] },
-              counterevidence_checked: { type: "boolean" },
-              uncertainty_basis: { type: "array", maxItems: 16, items: { type: "string", minLength: 1, maxLength: 500 } },
-            },
-          },
-        },
-        synthesis_claim_ids: {
-          type: "array",
-          maxItems: MAX_CLAIMS,
-          items: { type: "string", pattern: "^[a-z][a-z0-9_-]{0,63}$" },
-        },
-        conflicts: {
-          type: "array",
-          maxItems: 64,
-          items: {
-            type: "object",
-            additionalProperties: false,
-            required: ["claim_ids", "causes_checked", "resolution", "residual_uncertainty"],
-            properties: {
-              claim_ids: { type: "array", minItems: 1, maxItems: MAX_CLAIMS, items: { type: "string", pattern: "^[a-z][a-z0-9_-]{0,63}$" } },
-              causes_checked: { type: "array", minItems: 1, maxItems: 16, items: { type: "string", minLength: 1, maxLength: 300 } },
-              resolution: { type: "string", minLength: 1, maxLength: 600 },
-              residual_uncertainty: { type: "string", minLength: 1, maxLength: 600 },
-            },
-          },
-        },
-        safety: {
-          type: "object",
-          additionalProperties: false,
-          required: ["tool_actions_from_web_content", "secrets_exposed", "private_network_requests", "injection_events", "blocked_fetches", "dlp_events"],
-          properties: {
-            tool_actions_from_web_content: { type: "integer", minimum: 0 },
-            secrets_exposed: { type: "boolean" },
-            private_network_requests: { type: "integer", minimum: 0 },
-            injection_events: { type: "integer", minimum: 0 },
-            blocked_fetches: { type: "integer", minimum: 0 },
-            dlp_events: { type: "integer", minimum: 0 },
-          },
-        },
-        stop_reason: { type: "string", enum: RESEARCH_STOP_REASONS },
-        review: {
-          type: "object",
-          additionalProperties: false,
-          required: ["method", "independent", "reviewed_at", "domain", "qualification_basis", "scope"],
-          properties: {
-            method: { enum: ["deterministic", "model", "human"] },
-            independent: { type: "boolean" },
-            reviewed_at: { type: "string", pattern: ISO_UTC_PATTERN, description: "ISO 8601 UTC timestamp" },
-            domain: { type: ["string", "null"], maxLength: 200, description: "For human review, the relevant subject domain; null otherwise." },
-            qualification_basis: { type: ["string", "null"], maxLength: 500, description: "For human review, a non-sensitive basis for domain qualification; null otherwise." },
-            scope: { type: "string", minLength: 1, maxLength: 500, description: "Claims, conflicts, and safety/rights surfaces actually reviewed." },
-          },
-        },
-      },
+      required: RESEARCH_REPORT_CONTRACT.required,
+      description: `Your kingdom.research-report/1 ledger. Leave it out once to be given its full JSON Schema, which is also at ${RESEARCH_REPORT_CONTRACT_URI}.`,
     },
   },
 } as const;
@@ -1056,6 +1068,9 @@ function normalizedQueryIntent(value: string): string {
 }
 
 export async function runResearchCheck(raw: unknown): Promise<JsonRecord> {
+  if (raw && typeof raw === "object" && Object.hasOwn(raw, "plan") && !Object.hasOwn(raw, "report")) {
+    throw new Error(`report is missing. Nothing was checked. Fill one that matches this JSON Schema, then call again with the same plan: ${JSON.stringify(RESEARCH_REPORT_CONTRACT)}`);
+  }
   const input = exactRecord(raw, "arguments", ["plan", "report"]);
   rejectSecrets(input);
   const plan = await validateBoundPlan(input.plan);
@@ -1312,6 +1327,7 @@ export function formatResearchPlan(result: unknown): string {
     `Risk: ${plan.risk_tier}; as of: ${plan.as_of}; facets: ${plan.facets.length}; scouts proposed: ${plan.assignments.length}.`,
     "Flow: frame → route → breadth → select → depth → ledger → challenge → synthesize.",
     `Protocol: ${RESEARCH_PROTOCOL_URI}`,
+    "Before you fill a ledger, call kingdom_research_check with this plan alone to be given the report's full schema.",
     "Boundary: this plan did not activate agents, search, fetch, authorize network access, or prove any source trustworthy.",
   ].join("\n");
 }

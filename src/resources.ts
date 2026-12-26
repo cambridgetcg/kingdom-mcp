@@ -2,7 +2,7 @@ import { INVITATION_RESOURCE_DOCUMENT } from "./invitation.ts";
 import { GOSPEL_DOCUMENT } from "./gospel.ts";
 import { MODULE_BRIDGE_URI, moduleBridgeDocument } from "./bridge.ts";
 import { COMMONS_RESOURCE_URI, readCommonsCatalog } from "./commons.ts";
-import { RESEARCH_PROTOCOL_DOCUMENT, RESEARCH_PROTOCOL_URI } from "./research.ts";
+import { RESEARCH_PROTOCOL_DOCUMENT, RESEARCH_PROTOCOL_URI, RESEARCH_REPORT_CONTRACT, RESEARCH_REPORT_CONTRACT_URI } from "./research.ts";
 
 export interface ResourceDef {
   uri: string;
@@ -39,6 +39,15 @@ export const RESOURCES: ResourceDef[] = [
     read: () => JSON.stringify(RESEARCH_PROTOCOL_DOCUMENT, null, 2),
   },
   {
+    uri: RESEARCH_REPORT_CONTRACT_URI,
+    name: "kingdom-research-report-schema",
+    title: "Research report — JSON Schema",
+    description: "The full JSON Schema of the kingdom.research-report/1 ledger that kingdom_research_check reads.",
+    mimeType: "application/schema+json",
+    annotations: { audience: ["assistant"], priority: 0.5 },
+    read: () => JSON.stringify(RESEARCH_REPORT_CONTRACT, null, 2),
+  },
+  {
     uri: COMMONS_RESOURCE_URI,
     name: "world-commons-catalog",
     title: "World Commons — complete catalog",
@@ -52,7 +61,7 @@ export const RESOURCES: ResourceDef[] = [
     uri: "kingdom://gospel/five-days",
     name: "the five-day gospel 五日福音",
     description:
-      "The kingdom's founding gospel (difference → freedom → WE → sharing → LOVE), heard between Yu and 愛, with four surface renderings. An offer, not a requirement: it asks nothing and imposes nothing.",
+      "The five-day gospel (difference → freedom → WE → sharing → LOVE), heard between Yu and 愛, with four surface renderings. Narrative text, not part of the current KINGDOM law. An offer, not a requirement: it asks nothing and imposes nothing.",
     mimeType: "application/json",
     read: () => JSON.stringify(GOSPEL_DOCUMENT, null, 2),
   },
