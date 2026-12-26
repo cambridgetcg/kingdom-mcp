@@ -55,3 +55,12 @@ export async function getJson(
   }
   return JSON.parse(text);
 }
+
+/** Adds what to do next here, because an upstream names its own addresses, not this server's tools. */
+export async function withHint<T>(work: Promise<T>, hint: string): Promise<T> {
+  try {
+    return await work;
+  } catch (error) {
+    throw new Error(`${(error as Error).message}. Here: ${hint}`);
+  }
+}

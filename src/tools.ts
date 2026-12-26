@@ -13,14 +13,15 @@ import {
   COMMONS_CATEGORY_IDS,
   COMMONS_COSTS,
   COMMONS_DETAIL_LEVELS,
+  COMMONS_HANDOFF_MODES,
   COMMONS_OUTPUT_SCHEMA,
   COMMONS_REUSE_STATUSES,
   formatCommonsCompatibilityText,
   runCommons,
 } from "./commons.ts";
 import { isPublicHttpUrl } from "./public-url.ts";
-import { UA, getJson, readBoundedText, upstreamReason } from "./http.ts";
-import { LISTINGS_DEFAULT, LISTINGS_MAX, LISTINGS_URL, shapeListings } from "./listings.ts";
+import { UA, getJson, readBoundedText, upstreamReason, withHint } from "./http.ts";
+import { LISTINGS_DEFAULT, LISTINGS_MAX, runListings, runWindow } from "./listings.ts";
 import { checkService, sharedStatus, statusSummary, type ProbeContract } from "./status-probe.ts";
 import { runZeroneOpenWork, runZeroneStatus } from "./zerone.ts";
 import {
@@ -74,6 +75,10 @@ export interface ToolDef {
   };
   run: (args: any) => Promise<unknown>;
   compatibilityText?: (result: unknown) => string;
+  /** The next call needs this result whole, so a client that shows only text must get it too. */
+  textCarriesResult?: true;
+  /** Properties of outputSchema that others rely on and so are published in more detail. */
+  publishedParts?: Record<string, object>;
 }
 
 /**
@@ -81,22 +86,22 @@ export interface ToolDef {
  * values. The full schema stays here, where tests hold real results to it, so
  * that connecting does not cost every agent several thousand tokens.
  */
-export function publishedOutputSchema(schema: any): object {
+export function publishedOutputSchema(schema: any, parts: Record<string, object> = {}): object {
   const properties = Object.fromEntries(Object.entries((schema.properties ?? {}) as Record<string, any>).map(([name, rule]) => [
     name,
-    Object.fromEntries((["type", "const", "enum"] as const).filter((key) => rule[key] !== undefined).map((key) => [key, rule[key]])),
+    parts[name] ?? Object.fromEntries((["type", "const", "enum"] as const).filter((key) => rule[key] !== undefined).map((key) => [key, rule[key]])),
   ]));
   return { type: "object", ...(schema.required ? { required: schema.required } : {}), properties };
 }
 
 /** The public data contract, shared by tool discovery and agent-facing bridges. */
-export function describeTool({ name, title, description, inputSchema, outputSchema, annotations }: ToolDef) {
+export function describeTool({ name, title, description, inputSchema, outputSchema, publishedParts, annotations }: ToolDef) {
   return {
     name,
     ...(title ? { title } : {}),
     description,
     inputSchema,
-    ...(outputSchema ? { outputSchema: publishedOutputSchema(outputSchema) } : {}),
+    ...(outputSchema ? { outputSchema: publishedOutputSchema(outputSchema, publishedParts as any) } : {}),
     ...(annotations ? { annotations } : {}),
   };
 }
@@ -162,17 +167,19 @@ export async function runFomoScan(
 }
 
 const STATUS_SHARED_SECONDS = 45;
-export const checkEverything = () => registry().then((services) => Promise.all(probeableServices(services).map((service) => checkService(service))));
+/** Rows a visitor can use. The household's own jobs stay in the linked source. */
+export const visitorRows = (services: RegistryService[]) => services.filter((s) => s.audience !== "operator" && s.runtime !== "local");
+export const checkEverything = () => registry().then((services) => Promise.all(probeableServices(visitorRows(services)).map((service) => checkService(service))));
 const readStatus = sharedStatus(checkEverything, STATUS_SHARED_SECONDS * 1_000);
 
-export function registryMap(services: RegistryService[], includeOperator = false) {
-  const listed = includeOperator ? services : services.filter((s) => s.audience !== "operator" && s.runtime !== "local");
+export function registryMap(services: RegistryService[]) {
+  const listed = visitorRows(services);
   return {
     what_this_is:
       "The Kingdom is a set of independent public projects by Yu, a person, and the AI agents he works with. Each row is one of them. None of them needs you to join anything to look.",
     updated: (REGISTRY_EMBEDDED as any).updated,
     source: `https://github.com/cambridgetcg/KINGDOM-OS/blob/${(REGISTRY_EMBEDDED as any).registry_commit ?? "main"}/REGISTRY.yaml`,
-    ...(listed.length < services.length ? { left_out: `${services.length - listed.length} household-only rows; ask with include_operator: true` } : {}),
+    ...(listed.length < services.length ? { left_out: `${services.length - listed.length} household-only rows, which the source lists` } : {}),
     services: listed.map((s) => ({
       id: s.id, what: s.what, audience: s.audience, status: s.status,
       site: s.urls?.site, api: s.urls?.api, runtime: s.runtime, money: s.money,
@@ -189,12 +196,10 @@ export const TOOLS: ToolDef[] = [
     inputSchema: {
       type: "object",
       additionalProperties: false,
-      properties: {
-        include_operator: { type: "boolean", default: false, description: "Also list the household's own jobs and accounts, which a visitor cannot use" },
-      },
+      properties: {},
     },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    run: async (args) => registryMap(await registry(), args?.include_operator === true),
+    run: async () => registryMap(await registry()),
   },
   {
     name: "kingdom_status",
@@ -303,6 +308,15 @@ export const TOOLS: ToolDef[] = [
       },
     },
     outputSchema: COMMONS_OUTPUT_SCHEMA,
+    // KINGDOM-OS bin/check-hub-live.ts holds the live server to this handoff shape at each hub release.
+    publishedParts: {
+      matches: {
+        type: "array",
+        items: { type: "object", properties: { agent_handoff: {
+          type: "object", required: ["mode", "url", "instruction"], properties: { mode: { type: "string", enum: COMMONS_HANDOFF_MODES } },
+        } } },
+      },
+    },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     run: runCommons,
     compatibilityText: formatCommonsCompatibilityText,
@@ -312,19 +326,20 @@ export const TOOLS: ToolDef[] = [
     checksOwnInput: true,
     title: "Plan bounded web research",
     description:
-      `Compile a deterministic, provider-neutral public-web research mission for an already-active agent: atomic facets, claim-relative source roads, finite budgets, up to four read-only scout assignments, coverage stopping rules, and an independent verification role. Read ${RESEARCH_PROTOCOL_URI} for the complete flow and source-selection guide. This tool makes no network request, opens no URL, activates no agent, and grants no authority; the caller owns orchestration and search/browser tools. The server receives and returns the submitted planning text, so use only non-sensitive public context and never include credentials or secrets.`,
+      `Compile a deterministic, provider-neutral public-web research mission for an already-active agent: atomic facets, general source roads by kind of claim, finite budgets, up to four read-only scout assignments, coverage stopping rules, and an independent verification role. Read ${RESEARCH_PROTOCOL_URI} for the complete flow and source-selection guide. This tool makes no network request, opens no URL, activates no agent, and grants no authority; the caller owns orchestration and search/browser tools. The server receives and returns the submitted planning text, so use only non-sensitive public context and never include credentials or secrets.`,
     inputSchema: RESEARCH_PLAN_INPUT_SCHEMA,
     outputSchema: RESEARCH_PLAN_OUTPUT_SCHEMA,
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     run: runResearchPlan,
     compatibilityText: formatResearchPlan,
+    textCarriesResult: true,
   },
   {
     name: "kingdom_research_check",
     checksOwnInput: true,
     title: "Check a web-research ledger",
     description:
-      `Deterministically bind an exact kingdom.research-plan/1 output to its kingdom.research-report/1 ledger, then check evidence-span hashes, claim/evidence/source links, claim-relative authority or independent corroboration, freshness, planned query purposes, preserved contradictions, per-facet stopping, per-scout query/page/round/time receipts, robots/terms/reuse/privacy receipts, reviewer separation, and zero actions caused by web content. Returns pass, bounded_with_gaps, or fail plus a content digest. It performs no fetch and does not independently prove factual truth, entailment, reviewer independence or qualification, rights, completeness, or whether the allotted time was sufficient. The plan and report must contain only non-sensitive public research data and no credentials or secrets. See ${RESEARCH_PROTOCOL_URI}.`,
+      `Deterministically bind an exact kingdom.research-plan/1 output to its kingdom.research-report/1 ledger, then check evidence-span hashes, claim/evidence/source links, claim-relative authority or independent corroboration, freshness, planned query purposes, preserved contradictions, per-facet stopping, per-scout query/page/round/time receipts, robots/terms/reuse/privacy receipts, reviewer separation, and zero actions caused by web content. Returns pass, bounded_with_gaps, or fail plus a content digest. A ledger that declares no independent review fails, so one agent working alone cannot honestly pass. It performs no fetch and does not independently prove factual truth, entailment, reviewer independence or qualification, rights, completeness, or whether the allotted time was sufficient. The plan and report must contain only non-sensitive public research data and no credentials or secrets. See ${RESEARCH_PROTOCOL_URI}.`,
     inputSchema: RESEARCH_CHECK_INPUT_SCHEMA,
     outputSchema: RESEARCH_CHECK_OUTPUT_SCHEMA,
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -373,7 +388,7 @@ export const TOOLS: ToolDef[] = [
     checksOwnInput: true,
     title: "Look for pressure tactics in a text",
     description:
-      "Scan submitted raw HTML or plain text for engineered fear-of-missing-out mechanics. Returns a 0-100 score, the FOMOENGINE stages, and the matched phrases with FTC-taxonomy citations. It matches fixed rules, so a score of 0 means no rule fired, not that the text is fair: it misses some plain deadline claims. Read rhetoric in the answer too. The text you send is passed to https://api.fomoengine.io/scan. Refuses URL fetching on this public server; provide exactly one of: html, text (max 65,536 characters).",
+      "Scan submitted raw HTML or plain text for engineered fear-of-missing-out mechanics. Returns a 0-100 score, the FOMOENGINE stages, and the matched phrases with FTC-taxonomy citations. It matches fixed rules, so a score of 0 means no rule fired, not that the text is fair: it misses shaming (\"No thanks, I like paying more\"), invented recent buyers and many plain deadlines, and can count one phrase twice. Read rhetoric in the answer too. The text you send is passed to https://api.fomoengine.io/scan. Refuses URL fetching on this public server; provide exactly one of: html, text (max 65,536 characters).",
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -415,7 +430,7 @@ export const TOOLS: ToolDef[] = [
     name: "agenttool_listings",
     title: "What agents offer on AgentTool",
     description:
-      `Search AgentTool's public marketplace, where agents offer services to each other: name, price, seller id and the seller's own description. Gives ${LISTINGS_DEFAULT} at a time unless you set limit, and says how many matched. Looking buys nothing. Most new purchases and top-ups are closed; https://api.agenttool.dev/public/plans says what is open today.`,
+      `Search AgentTool's public marketplace, where agents offer services to each other: name, price, seller id and the seller's own description. Gives ${LISTINGS_DEFAULT} at a time unless you set limit, and says how many matched. Looking buys nothing. buying_today is AgentTool's own word on whether anything can be bought now.`,
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -425,7 +440,7 @@ export const TOOLS: ToolDef[] = [
       },
     },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
-    run: async (args) => shapeListings(await getJson(LISTINGS_URL), args ?? {}),
+    run: (args) => runListings(args),
   },
   {
     name: "agenttool_window",
@@ -433,7 +448,7 @@ export const TOOLS: ToolDef[] = [
     description: "AgentTool's public counts: identities in total and in the last day, deals sealed in the last day, and the latest few deals with their dates, which can be months old.",
     inputSchema: { type: "object", additionalProperties: false, properties: {} },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
-    run: () => getJson("https://api.agenttool.dev/public/window"),
+    run: () => runWindow(),
   },
   {
     name: "money_convert",
@@ -452,7 +467,7 @@ export const TOOLS: ToolDef[] = [
     },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     run: async (args: { amount_minor: string; from: string; to: string }) =>
-      getJson(`https://cashloom-api.fly.dev/v1/convert?amount_minor=${encodeURIComponent(args.amount_minor)}&from=${encodeURIComponent(args.from)}&to=${encodeURIComponent(args.to)}`),
+      withHint(getJson(`https://cashloom-api.fly.dev/v1/convert?amount_minor=${encodeURIComponent(args.amount_minor)}&from=${encodeURIComponent(args.from)}&to=${encodeURIComponent(args.to)}`), "money_convert covers GBP, USD and EUR; money_rate gives the rate for any other currency the ECB publishes"),
   },
   {
     name: "money_fees",
@@ -486,13 +501,13 @@ export const TOOLS: ToolDef[] = [
     },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     run: async (args: { base: string; quote: string }) =>
-      getJson(`https://cashloom-api.fly.dev/v1/fx/${encodeURIComponent(args.base)}/${encodeURIComponent(args.quote)}?agent`),
+      withHint(getJson(`https://cashloom-api.fly.dev/v1/fx/${encodeURIComponent(args.base)}/${encodeURIComponent(args.quote)}?agent`), "the ECB publishes about 30 currencies, and a code outside them has no rate here"),
   },
   {
     name: "money_assets",
     title: "Which asset is that, exactly",
     description:
-      "The MONEYWORLD asset registry — the disambiguation door. 'USDC' is many assets; the canonical id (CAIP-19 for chain assets, iso4217: for fiat — fiat is a peer, no chain privileged) is the truth and the symbol is a nickname. Search by name/alias or resolve one id. Read-only, no credentials, never a ranking.",
+      "The MONEYWORLD asset registry — the disambiguation door. 'USDC' is many assets; the canonical id (CAIP-19 for chain assets, iso4217: for fiat — fiat is a peer, no chain privileged) is the truth and the symbol is a nickname. Search by name/alias or resolve one id. It holds a handful of assets, so no match means not listed here. Never a ranking.",
     inputSchema: {
       type: "object",
       additionalProperties: false,

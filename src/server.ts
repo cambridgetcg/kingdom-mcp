@@ -80,8 +80,10 @@ or resources/list and resources/read. No user goal is needed by the prompt.
 
 ## What is counted
 
-Totals only: which route, which tool, whether it worked, and the client program's
-own name. No address, argument, result or identity is kept.
+Totals only: which route, which tool, whether it worked, and which well-known
+program connected (any other name counts as "other"). No address, argument or
+result is counted or logged. To limit rates, an address (or an IPv6 network) is
+held in memory for about a minute and then dropped.
 
 ## Consent posture
 
@@ -190,7 +192,7 @@ export async function handleRpc(message: unknown): Promise<Response> {
           ? tool.compatibilityText(result)
           : JSON.stringify(result);
         return rpcResult(id, {
-          content: [{ type: "text", text: compatibilityText }],
+          content: [{ type: "text", text: compatibilityText }, ...(tool.textCarriesResult ? [{ type: "text", text: JSON.stringify(result) }] : [])],
           ...structuredContent,
         });
       } catch (error) {
@@ -249,6 +251,16 @@ export class FixedWindowRateLimiter {
     private readonly now: () => number = Date.now,
   ) {}
 
+  /** Forgets every visitor whose window has passed. */
+  sweep(): number {
+    const now = this.now();
+    this.swept = now;
+    for (const [candidate, value] of this.buckets) {
+      if (now - value.started >= this.windowMs) this.buckets.delete(candidate);
+    }
+    return this.buckets.size;
+  }
+
   take(key: string): { allowed: boolean; retryAfterSeconds: number } {
     const now = this.now();
     let bucket = this.buckets.get(key);
@@ -259,12 +271,7 @@ export class FixedWindowRateLimiter {
     bucket.count += 1;
 
     // Once a window at most: a full scan on every request would itself be the load.
-    if (this.buckets.size > 10_000 && now - this.swept >= this.windowMs) {
-      this.swept = now;
-      for (const [candidate, value] of this.buckets) {
-        if (now - value.started >= this.windowMs) this.buckets.delete(candidate);
-      }
-    }
+    if (now - this.swept >= this.windowMs) this.sweep();
 
     return {
       allowed: bucket.count <= this.limit,
@@ -303,6 +310,10 @@ export async function readJsonBody(request: Request, maxBytes = MAX_REQUEST_BYTE
   return JSON.parse(text);
 }
 
+function configuredRate(): number {
+  return Math.max(1, Math.min(10_000, Number(process.env.MCP_RATE_LIMIT_PER_MINUTE ?? 60) || 60));
+}
+
 function configuredOrigins(): Set<string> {
   const configured = (process.env.MCP_ALLOWED_ORIGINS ?? "").split(",").map((value) => value.trim()).filter(Boolean);
   return configured.length ? new Set(configured) : DEFAULT_ALLOWED_ORIGINS;
@@ -321,7 +332,10 @@ export function networkKey(address: string): string {
   const left = head ? head.split(":") : [];
   const right = tail ? tail.split(":") : [];
   const words = tail === undefined ? left : [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill("0"), ...right];
-  return `${words.slice(0, 4).map((word) => word.replace(/^0+(?=.)/, "")).join(":")}::/64`;
+  const short = words.map((word) => word.replace(/^0+(?=.)/, ""));
+  // An IPv4 address written inside IPv6 is still one IPv4 address.
+  if (short.length === 8 && ["0:0:0:0:0:ffff", "64:ff9b:0:0:0:0"].includes(short.slice(0, 6).join(":"))) return `v4:${short.slice(6).join(":")}`;
+  return `${short.slice(0, 4).join(":")}::/64`;
 }
 
 function mcpHeaders(origin: string | null, allowedOrigins: Set<string>): Record<string, string> {
@@ -351,14 +365,12 @@ type HandlerOptions = {
 
 export function createRequestHandler(options: HandlerOptions = {}): (request: Request) => Promise<Response> {
   const allowedOrigins = options.allowedOrigins ?? configuredOrigins();
-  const limiter = options.limiter ?? new FixedWindowRateLimiter(
-    Math.max(1, Math.min(10_000, Number(process.env.MCP_RATE_LIMIT_PER_MINUTE ?? 60) || 60)),
-  );
+  const limiter = options.limiter ?? new FixedWindowRateLimiter(configuredRate());
   const maxRequestBytes = options.maxRequestBytes ?? MAX_REQUEST_BYTES;
 
   return async (request: Request): Promise<Response> => {
     const { pathname } = new URL(request.url);
-    if (pathname !== "/mcp" && !(request.method === "POST" && (pathname === "/" || pathname === "/mcp/"))) {
+    if (pathname !== "/mcp" && !(["POST", "OPTIONS"].includes(request.method) && (pathname === "/" || pathname === "/mcp/"))) {
       if (pathname === "/health") {
         const { registry_commit, server_commit, updated } = REGISTRY_EMBEDDED as { registry_commit?: string; server_commit?: string; updated?: string };
         return json({ ok: true, tools: TOOLS.length, version: VERSION, server_commit, registry_commit, registry_updated: updated }, 200, PUBLIC_CORS);
@@ -429,7 +441,8 @@ export function createRequestHandler(options: HandlerOptions = {}): (request: Re
   };
 }
 
-const answer = createRequestHandler();
+const visitors = new FixedWindowRateLimiter(configuredRate());
+const answer = createRequestHandler({ limiter: visitors });
 
 /** The public door, with each reply counted by route, method and status only. */
 export const handleRequest = async (request: Request): Promise<Response> => {
@@ -441,7 +454,13 @@ export const handleRequest = async (request: Request): Promise<Response> => {
 
 if (import.meta.main) {
   const server = Bun.serve({ port: PORT, fetch: handleRequest });
-  // Reached only by Fly's own collector inside the private network; fly.toml publishes port 8080 alone.
-  if (process.env.METRICS_PORT) Bun.serve({ port: Number(process.env.METRICS_PORT), fetch: () => text(metricsText()) });
+  setInterval(() => visitors.sweep(), 60_000);
+  // fly.toml publishes port 8080 alone, so this one is reachable only inside the household's private Fly network.
+  if (process.env.METRICS_PORT) {
+    Bun.serve({
+      port: Number(process.env.METRICS_PORT),
+      fetch: (request) => new URL(request.url).pathname === "/metrics" ? text(metricsText()) : json({ error: "not found" }, 404),
+    });
+  }
   console.log(`kingdom-mcp listening on http://localhost:${server.port} (${TOOLS.length} tools)`);
 }

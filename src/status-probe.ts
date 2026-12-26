@@ -171,6 +171,9 @@ export async function checkService(service: ProbeService, fetcher: Fetcher = fet
   const url = service.urls?.health ?? service.urls?.api ?? service.urls?.site;
   const result = { ...await probeStatus(service, fetcher, now), ...(url ? { url } : {}) };
   const site = service.urls?.site;
+  if (result.observed === "up" && (result.code ?? 0) >= 400) {
+    return { ...result, note: `${result.code} is the answer this address is expected to give without a sign-in or a path` };
+  }
   if (result.observed !== "down" || !site || site === url || service.block_max_age_sec !== undefined) return result;
   const front = await probeStatus({ id: service.id, status: service.status, urls: { site } }, fetcher, now);
   if (front.observed !== "up") return result;
@@ -189,8 +192,9 @@ export function sharedStatus(
     if (!round || now() - started >= ttlMs) {
       started = now();
       const checked_at = new Date(started).toISOString();
-      round = check().then((results) => ({ checked_at, results }));
-      round.catch(() => { round = undefined; });
+      const mine = check().then((results) => ({ checked_at, results }));
+      round = mine;
+      mine.catch(() => { if (round === mine) round = undefined; });
     }
     return round;
   };

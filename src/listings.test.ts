@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { formatMinorUnits, LISTINGS_PAGE_LIMIT, LISTINGS_URL, shapeListings } from "./listings.ts";
+import { formatMinorUnits, LISTINGS_PAGE_LIMIT, LISTINGS_URL, PLANS_URL, shapeListings } from "./listings.ts";
 import { TOOLS } from "./tools.ts";
 
 const listing = (over: Record<string, unknown> = {}) => ({
@@ -36,16 +36,19 @@ describe("agenttool_listings shelf", () => {
     expect(out.note).toContain("more may exist");
   });
 
-  test("asks the API for the whole page", async () => {
+  test("asks the API for the whole page, and AgentTool what can be bought today", async () => {
     const originalFetch = globalThis.fetch;
-    let requested = "";
+    const requested: string[] = [];
     globalThis.fetch = (async (input: string | URL | Request) => {
-      requested = String(input);
-      return Response.json({ listings: [listing()] });
+      requested.push(String(input));
+      return String(input) === PLANS_URL
+        ? Response.json({ new_purchases: { status: "retired", message: "New paid sign-ups are retired." } })
+        : Response.json({ listings: [listing()] });
     }) as typeof fetch;
     try {
       const out: any = await TOOLS.find((tool) => tool.name === "agenttool_listings")!.run({});
-      expect(requested).toBe(LISTINGS_URL);
+      expect(requested.sort()).toEqual([LISTINGS_URL, PLANS_URL].sort());
+      expect(out.buying_today).toBe("retired: New paid sign-ups are retired.");
       expect(LISTINGS_URL).toBe("https://api.agenttool.dev/public/listings?limit=200");
       expect(out.listings[0].price).toBe("£0.21");
     } finally {

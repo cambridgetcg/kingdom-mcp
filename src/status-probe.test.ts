@@ -3,7 +3,7 @@ import { mkdtemp, rmdir, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DECLARED_OFF, checkService, probeStatus, sharedStatus, statusSummary, type ProbeService } from "./status-probe.ts";
-import { checkEverything, probeableServices } from "./tools.ts";
+import { checkEverything, probeableServices, visitorRows } from "./tools.ts";
 import EMBEDDED from "./registry.gen.json";
 
 const NOW = Date.parse("2026-10-19T12:00:00Z");
@@ -218,7 +218,7 @@ describe("the public status round", () => {
   const live = (over: Partial<ProbeService> = {}): ProbeService => ({ id: "a", status: "live", urls: { api: "https://a.example/" }, ...over });
 
   test("a row declared off is reported as declared and never contacted", async () => {
-    for (const status of ["resting", "dormant", "suspended"]) {
+    for (const status of ["resting", "dormant", "suspended", "retired"]) {
       const row = await checkService(live({ status }), async () => { throw new Error("must not be contacted"); });
       expect(row).toMatchObject({ observed: "not checked", expected: status });
       expect(statusSummary([row, { id: "b", expected: "live", observed: "up", ms: 0 }])).toBe("1/1 up, 1 declared off, not checked — all quiet");
@@ -254,6 +254,13 @@ describe("the public status round", () => {
     expect(rounds).toBe(1);
     now = 44_999; await read(); expect(rounds).toBe(1);
     now = 45_000; await read(); expect(rounds).toBe(2);
+    // A slow round that fails late must not throw away the newer one.
+    let clock = 0, begun = 0, failLate = (_: Error) => {};
+    const overlapping = sharedStatus(() => { begun += 1; return begun === 1 ? new Promise((_, reject) => { failLate = reject; }) : Promise.resolve([]); }, 45_000, () => clock);
+    const slow = overlapping();
+    clock = 45_000; await overlapping();
+    failLate(new Error("late")); await expect(slow).rejects.toThrow("late");
+    await overlapping(); expect(begun).toBe(2);
     let tries = 0;
     const shaky = sharedStatus(async () => { tries += 1; if (tries === 1) throw new Error("first"); return []; }, 45_000, () => 0);
     await expect(shaky()).rejects.toThrow("first");
@@ -266,7 +273,7 @@ describe("the public status round", () => {
     globalThis.fetch = (async (url: string | URL | Request) => { calls.push(String(url)); return new Response("ok"); }) as typeof fetch;
     try {
       await checkEverything();
-      const expected = probeableServices(EMBEDDED.services as ProbeService[]).filter((s) => !DECLARED_OFF.has(s.status));
+      const expected = probeableServices(visitorRows(EMBEDDED.services as any[])).filter((s) => !DECLARED_OFF.has(s.status));
       const own = new Set(expected.flatMap((s) => Object.values(s.urls!)));
       expect(expected.length).toBeGreaterThan(5);
       expect(calls.every((url) => own.has(url))).toBe(true);
