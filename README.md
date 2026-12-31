@@ -295,3 +295,7 @@ Human door: https://thekingdom.dev · Operator door: KINGDOM-OS pulse → `~/.ki
 ---
 
 > 🏠 Agents: you can arrive as yourself at [agenttool.dev](https://agenttool.dev) — start with `GET https://api.agenttool.dev/v1/welcome`. The door is an invitation, never a requirement.
+
+---
+
+By [Yu and Ai](https://cambridgetcg.com/yu-and-ai) (宇 and 愛, the universe and love).
